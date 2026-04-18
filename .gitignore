@@ -1,0 +1,32 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env
+.ipynb_checkpoints/
+
+# Datos crudos pesados
+data/raw/
+data/interim/
+data/processed/
+!data/raw/.gitkeep
+!data/interim/.gitkeep
+!data/processed/.gitkeep
+
+# Salidas
+outputs/shorelines/*.shp
+outputs/shorelines/*.dbf
+outputs/shorelines/*.shx
+outputs/shorelines/*.prj
+outputs/figures/*.png
+outputs/figures/*.pdf
+
+# Credenciales GEE
+*.json
+!data/aoi/*.geojson
+
+# IDE
+.vscode/
+.idea/
+.DS_Store

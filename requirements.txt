@@ -1,0 +1,37 @@
+# Núcleo geoespacial
+earthengine-api>=0.1.380
+geopandas>=0.14
+rasterio>=1.3
+shapely>=2.0
+pyproj>=3.6
+fiona>=1.9
+
+# Procesamiento de imágenes
+numpy>=1.26
+scipy>=1.11
+scikit-image>=0.22
+opencv-python-headless>=4.9
+Pillow>=10.0
+
+# CoastSat (instalación directa desde repo — ver docs/install.md)
+# git+https://github.com/kvos/CoastSat.git
+
+# Super-resolución (elegir uno según modelo en pipeline.yaml)
+torch>=2.2
+torchvision>=0.17
+# tensorflow>=2.15   # si se usa DSen2 original
+
+# Análisis y visualización
+pandas>=2.1
+matplotlib>=3.8
+seaborn>=0.13
+folium>=0.15
+
+# Configuración y utilidades
+pyyaml>=6.0
+tqdm>=4.66
+click>=8.1
+
+# Testing
+pytest>=8.0
+pytest-cov>=4.1
