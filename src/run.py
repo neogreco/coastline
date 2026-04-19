@@ -2,87 +2,309 @@
 
 Usage:
     python -m src.run --config config/pipeline.yaml
+    python -m src.run --config config/pipeline.yaml --stage preprocess
     python -m src.run --config config/pipeline.yaml --dry-run
-    python -m src.run --config config/pipeline.yaml --stage download
 """
 from __future__ import annotations
 
 import argparse
 import json
+import logging
 from pathlib import Path
 
-from src.config import load_config
+import geopandas as gpd
+import numpy as np
+import pandas as pd
+import rasterio
+from rasterio.transform import from_bounds
+
+from src.config import PipelineConfig, load_config
 from src.download.gee import download
-from src.preprocess import filter_scenes
+from src.preprocess import filter_scenes, prepare_scene
+from src.shoreline import extract_shoreline
+from src.changes import calculate_changes
+from src.validation import validate
+
+log = logging.getLogger(__name__)
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s  %(levelname)-8s  %(name)s — %(message)s",
+    datefmt="%H:%M:%S",
+)
+
+# ── sensor / site helpers ─────────────────────────────────────────────────────
+
+_SENSOR_CODES = {"sentinel2": "S2", "landsat8": "L8", "landsat9": "L9"}
+
+
+def _sensor_code(name: str) -> str:
+    return _SENSOR_CODES.get(name, name.upper())
+
+
+def _site_name(cfg: PipelineConfig) -> str:
+    return Path(cfg.aoi.geojson).stem.replace("_coast", "")
+
+
+# ── disk I/O helpers ──────────────────────────────────────────────────────────
+
+def _save_scene(scene: dict, out_dir: Path, stem: str) -> None:
+    """Saves preprocessed array, cloud mask, and metadata to out_dir/{stem}_*."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    data      = scene["array"]
+    cloud     = scene["cloud_mask"].astype(np.uint8)
+    transform = scene["transform"]
+    crs       = scene["crs"]
+    bands, h, w = data.shape
+
+    with rasterio.open(
+        out_dir / f"{stem}_ms.tif", "w",
+        driver="GTiff", height=h, width=w, count=bands,
+        dtype=data.dtype, crs=crs, transform=transform,
+    ) as dst:
+        dst.write(data)
+
+    with rasterio.open(
+        out_dir / f"{stem}_cloud.tif", "w",
+        driver="GTiff", height=h, width=w, count=1,
+        dtype="uint8", crs=crs, transform=transform,
+    ) as dst:
+        dst.write(cloud[np.newaxis])
+
+    meta_path = out_dir / f"{stem}_meta.json"
+    meta_path.write_text(json.dumps(scene["metadata"], indent=2), encoding="utf-8")
+
+
+def _load_scene(ms_path: Path) -> dict:
+    """Loads preprocessed scene dict from {stem}_ms.tif + {stem}_cloud.tif."""
+    stem        = ms_path.stem.replace("_ms", "")
+    cloud_path  = ms_path.parent / f"{stem}_cloud.tif"
+
+    with rasterio.open(ms_path) as src:
+        data      = src.read()
+        transform = src.transform
+        crs       = str(src.crs)
+
+    if cloud_path.exists():
+        with rasterio.open(cloud_path) as src:
+            cloud_mask = src.read(1).astype(bool)
+    else:
+        cloud_mask = np.zeros(data.shape[1:], dtype=bool)
+
+    return {"array": data, "cloud_mask": cloud_mask, "transform": transform, "crs": crs}
+
+
+def _date_from_stem(stem: str) -> str:
+    """Extracts YYYY-MM-DD from CoastSat stems like '2022-01-05-13-53-18_S2_21HUT_necochea'."""
+    return stem[:10]
+
+
+# ── stage: download ───────────────────────────────────────────────────────────
+
+def _stage_download(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
+    log.info("── stage: download ──")
+    res = download(cfg, base_dir, dry_run=dry_run)
+    if dry_run:
+        log.info("download plan:\n%s", json.dumps(res, indent=2, default=str))
+    else:
+        n = len(res.get("metadata", {}))
+        log.info("downloaded %d images/folders", n)
+
+
+# ── stage: preprocess ─────────────────────────────────────────────────────────
+
+def _stage_preprocess(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
+    log.info("── stage: preprocess ──")
+    raw_dir  = base_dir / "data" / "raw"
+    qa_dir   = base_dir / "data" / "qa"
+    out_dir  = base_dir / "data" / "processed" / "preprocessed"
+    site     = _site_name(cfg)
+
+    total_valid = total_rejected = 0
+
+    for sensor_name, sensor_cfg in cfg.sensors.items():
+        code   = _sensor_code(sensor_name)
+        max_cc = float(sensor_cfg.max_cloud_pct)
+
+        log.info("cloud filter: %s/%s  threshold=%.0f%%", site, code, max_cc)
+        valid, rejected = filter_scenes(
+            raw_dir=raw_dir, site=site, sensor=code,
+            max_cc=max_cc, qa_dir=qa_dir,
+        )
+        total_valid    += len(valid)
+        total_rejected += len(rejected)
+        log.info("%d valid, %d rejected", len(valid), len(rejected))
+
+        if dry_run or not valid:
+            continue
+
+        # Use chronologically first scene as coregistration reference
+        valid_sorted   = sorted(valid)
+        reference_path = valid_sorted[0] if cfg.preprocess.get("coregistration") else None
+
+        for ms_path in valid_sorted:
+            stem = ms_path.stem.replace("_ms", "")
+            out_ms = out_dir / f"{stem}_ms.tif"
+            if out_ms.exists():
+                log.info("skip %s (already preprocessed)", stem)
+                continue
+
+            log.info("prepare_scene: %s", stem)
+            scene = prepare_scene(
+                ms_path, cfg,
+                reference_path=reference_path if ms_path != reference_path else None,
+                source_sensor=code,
+                target_sensor="S2",
+            )
+            _save_scene(scene, out_dir, stem)
+
+    log.info("preprocess done: %d valid, %d rejected", total_valid, total_rejected)
+
+
+# ── stage: shoreline ──────────────────────────────────────────────────────────
+
+def _stage_shoreline(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
+    log.info("── stage: shoreline ──")
+    pre_dir  = base_dir / "data" / "processed" / "preprocessed"
+    out_dir  = base_dir / "data" / "processed" / "shorelines"
+    index    = cfg.indices.get("principal", "mndwi")
+
+    ms_files = sorted(pre_dir.glob("*_ms.tif"))
+    if not ms_files:
+        log.warning("No preprocessed scenes found in %s — run preprocess first.", pre_dir)
+        return
+
+    log.info("extracting shorelines for %d scenes (index=%s)", len(ms_files), index)
+
+    for ms_path in ms_files:
+        stem     = ms_path.stem.replace("_ms", "")
+        out_path = out_dir / f"{stem}_{index}.geojson"
+        if out_path.exists():
+            log.info("skip %s (shoreline already extracted)", stem)
+            continue
+
+        if dry_run:
+            log.info("dry-run: would extract %s", stem)
+            continue
+
+        log.info("extract_shoreline: %s", stem)
+        scene = _load_scene(ms_path)
+        gdf   = extract_shoreline(scene, index, cfg)
+
+        if gdf.empty:
+            log.warning("%s: no shoreline extracted", stem)
+            continue
+
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        gdf.to_file(out_path, driver="GeoJSON")
+        log.info("%s: %d segments, total %.0f m", stem, len(gdf), gdf["length_m"].sum())
+
+    log.info("shoreline stage done")
+
+
+# ── stage: changes ────────────────────────────────────────────────────────────
+
+def _stage_changes(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
+    log.info("── stage: changes ──")
+    sl_dir    = base_dir / "data" / "processed" / "shorelines"
+    out_dir   = base_dir / "data" / "results"
+    index     = cfg.indices.get("principal", "mndwi")
+
+    geojsons  = sorted(sl_dir.glob(f"*_{index}.geojson"))
+    if not geojsons:
+        log.warning("No shorelines found in %s — run shoreline first.", sl_dir)
+        return
+
+    dated: list[tuple[str, gpd.GeoDataFrame]] = []
+    for path in geojsons:
+        date = _date_from_stem(path.stem)
+        gdf  = gpd.read_file(path)
+        dated.append((date, gdf))
+
+    log.info("computing changes over %d shorelines", len(dated))
+
+    if dry_run:
+        log.info("dry-run: would run calculate_changes on %d dates", len(dated))
+        return
+
+    metrics_df, transects_gdf = calculate_changes(dated, cfg, output_dir=out_dir)
+    log.info(
+        "changes done: %d transects, metrics: %s",
+        len(transects_gdf),
+        [c for c in metrics_df.columns if c not in ("transect_id", "group", "n_obs")],
+    )
+
+
+# ── stage: validate ───────────────────────────────────────────────────────────
+
+def _stage_validate(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
+    log.info("── stage: validate ──")
+    changes_path = base_dir / "data" / "results" / "changes.csv"
+    qa_dir       = base_dir / "data" / "qa"
+
+    if not changes_path.exists():
+        log.warning("changes.csv not found at %s — run changes first.", changes_path)
+        return
+
+    metrics_df = pd.read_csv(changes_path)
+
+    if dry_run:
+        log.info("dry-run: would validate %d transects", len(metrics_df))
+        return
+
+    results = validate(metrics_df, cfg, output_dir=qa_dir)
+    for r in results:
+        log.info(
+            "%s — RMSE=%.2f m/yr  mean_dist=%.2f m/yr",
+            r["source"], r["RMSE"], r["mean_distance"],
+        )
+
+
+# ── main ──────────────────────────────────────────────────────────────────────
+
+_STAGES = ["download", "preprocess", "shoreline", "changes", "validate"]
 
 
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Coastline analysis pipeline")
-    p.add_argument("--config", type=Path, default=Path("config/pipeline.yaml"))
+    p.add_argument("--config",  type=Path, default=Path("config/pipeline.yaml"))
     p.add_argument(
         "--stage",
-        choices=["download", "preprocess", "superres", "indices", "shoreline",
-                 "changes", "validate", "all"],
+        choices=_STAGES + ["all"],
         default="all",
     )
     p.add_argument("--dry-run", action="store_true",
-                   help="Validate config and show plan without executing GEE")
+                   help="Validate config and show plan without writing outputs or calling GEE")
     return p.parse_args()
 
 
 def main() -> int:
-    args = parse_args()
+    args     = parse_args()
     base_dir = args.config.resolve().parent.parent
+    dry_run  = args.dry_run
 
-    print(f"[run] loading config: {args.config}")
+    log.info("config:  %s", args.config)
     cfg = load_config(args.config)
-    print(f"[run] AOI: {cfg.aoi.geojson} | period: {cfg.period.start} → {cfg.period.end}")
-    print(f"[run] sensors: {list(cfg.sensors.keys())}")
-    print(f"[run] main index: {cfg.indices.get('principal')}")
-    print(f"[run] stage: {args.stage} | dry_run: {args.dry_run}")
+    log.info("AOI:     %s | %s → %s", cfg.aoi.geojson, cfg.period.start, cfg.period.end)
+    log.info("sensors: %s", list(cfg.sensors))
+    log.info("index:   %s | stage: %s | dry_run: %s", cfg.indices.get("principal"), args.stage, dry_run)
 
-    if args.stage in ("download", "all"):
-        print("[run] ── stage: download ──")
-        res = download(cfg, base_dir, dry_run=args.dry_run)
-        if args.dry_run:
-            print("[run] download plan:")
-            print(json.dumps(res, indent=2, default=str))
-        else:
-            n = len(res.get("metadata", {}))
-            print(f"[run] downloaded {n} images/folders")
+    run = args.stage == "all"
 
-    if args.stage in ("preprocess", "all"):
-        print("[run] ── stage: preprocess ──")
-        raw_dir = base_dir / "data" / "raw"
-        qa_dir  = base_dir / "data" / "qa"
+    if run or args.stage == "download":
+        _stage_download(cfg, base_dir, dry_run)
 
-        total_valid    = 0
-        total_rejected = 0
-        for sensor_name, sensor_cfg in cfg.sensors.items():
-            sensor_code = "S2" if sensor_name == "sentinel2" else sensor_name.upper()
-            site = cfg.aoi.geojson.split("/")[-1].replace("_coast.geojson", "").replace(".geojson", "")
-            max_cc = sensor_cfg.max_cloud_pct
+    if run or args.stage == "preprocess":
+        _stage_preprocess(cfg, base_dir, dry_run)
 
-            print(f"[run]   cloud filter: {site}/{sensor_code}  threshold={max_cc}%")
-            valid, rejected = filter_scenes(
-                raw_dir=raw_dir,
-                site=site,
-                sensor=sensor_code,
-                max_cc=float(max_cc),
-                qa_dir=qa_dir,
-            )
-            total_valid    += len(valid)
-            total_rejected += len(rejected)
-            print(f"[run]   {len(valid)} valid, {len(rejected)} rejected → {qa_dir}/valid_scenes.csv")
+    if run or args.stage == "shoreline":
+        _stage_shoreline(cfg, base_dir, dry_run)
 
-        print(f"[run] preprocess done: {total_valid} valid scenes, {total_rejected} discarded")
+    if run or args.stage == "changes":
+        _stage_changes(cfg, base_dir, dry_run)
 
-    if args.stage in ("superres", "indices", "shoreline", "changes", "validate"):
-        print(f"[run] stage '{args.stage}' not yet implemented")
-        return 1
-
-    if args.stage == "all" and not args.dry_run:
-        print("[run] next stages (indices, shoreline, changes) not yet implemented")
+    if run or args.stage == "validate":
+        _stage_validate(cfg, base_dir, dry_run)
 
     return 0
 
