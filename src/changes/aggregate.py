@@ -81,7 +81,10 @@ def export_geojson(
 ) -> None:
     """Joins metrics onto transect geometries and saves as GeoJSON."""
     path = Path(path)
-    joined = transects_gdf.merge(metrics_df, on="transect_id", how="left")
+    joined = transects_gdf.merge(
+        metrics_df.drop(columns=["group"], errors="ignore"),
+        on="transect_id", how="left",
+    )
     path.parent.mkdir(parents=True, exist_ok=True)
     joined.to_file(path, driver="GeoJSON")
     log.info("Saved %s (%d features)", path, len(joined))
