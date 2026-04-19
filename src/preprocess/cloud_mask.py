@@ -30,6 +30,26 @@ _BAND_RED = 2
 _BAND_NIR = 3
 
 
+def spectral_mask_array(data: np.ndarray) -> np.ndarray:
+    """Returns per-pixel boolean cloud mask from a (bands, H, W) uint16 array.
+
+    True = cloud. Same heuristic as cc_spectral but returns the full 2-D mask
+    instead of a scalar fraction.
+    """
+    blue  = data[_BAND_BLUE].astype(np.float32)
+    green = data[_BAND_GREEN].astype(np.float32)
+    red   = data[_BAND_RED].astype(np.float32)
+    nir   = data[_BAND_NIR].astype(np.float32)
+
+    valid = (red > 0) & (nir > 0)
+    return (
+        valid
+        & (red  > _RED_MIN)
+        & (nir  > _NIR_MIN)
+        & (blue >= green * _BLUE_GREEN_RATIO)
+    )
+
+
 def cc_from_mask(mask_path: Path) -> float:
     """Fraction of pixels flagged by QA60 [0–100]."""
     with rasterio.open(mask_path) as src:
