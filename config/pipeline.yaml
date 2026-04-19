@@ -3,40 +3,40 @@
 
 aoi:
   geojson: data/aoi/necochea_coast.geojson
-  crs_trabajo: EPSG:32721  # UTM 21S
-  crs_salida: EPSG:32721
+  working_crs: EPSG:32721  # UTM 21S
+  output_crs: EPSG:32721
 
-periodo:
-  inicio: "1984-01-01"
-  fin:    "2026-04-18"
+period:
+  start: "1984-01-01"
+  end:   "2026-04-18"
 
-sensores:
+sensors:
   landsat:
-    colecciones:
+    collections:
       - LANDSAT/LT05/C02/T1_L2  # 1984-2013
       - LANDSAT/LE07/C02/T1_L2  # 1999-2022
       - LANDSAT/LC08/C02/T1_L2  # 2013-
       - LANDSAT/LC09/C02/T1_L2  # 2021-
-    resolucion_m: 30
-    muestreo: estacional       # 4/año
-    max_nubes_pct: 20
+    resolution_m: 30
+    sampling: seasonal           # 4/year
+    max_cloud_pct: 20
   sentinel2:
-    coleccion: COPERNICUS/S2_SR_HARMONIZED
-    resolucion_m: 10
-    muestreo: mensual          # 1/mes
-    max_nubes_pct: 15
+    collection: COPERNICUS/S2_SR_HARMONIZED
+    resolution_m: 10
+    sampling: monthly            # 1/month
+    max_cloud_pct: 15
 
-preproceso:
+preprocess:
   cloud_mask: true
-  coregistracion: true
-  pansharpening_L8_L9: true     # panchromatic 15 m → bandas visibles
-  armonizacion_inter_sensor: true
+  coregistration: true
+  pansharpening_L8_L9: true      # panchromatic 15 m → visible bands
+  inter_sensor_harmonization: true
 
-superresolucion:
-  activar: true
-  modelo: dsen2                 # opciones: dsen2 | sr4rs | sen2res | satlas
-  factor: 4                     # 10 m → 2,5 m
-  aplicar_solo_a: sentinel2
+superresolution:
+  enabled: true
+  model: dsen2                   # options: dsen2 | sr4rs | sen2res | satlas
+  factor: 4                      # 10 m → 2.5 m
+  apply_only_to: sentinel2
 
 indices:
   calcular:
@@ -45,29 +45,29 @@ indices:
     - aweinsh    # 4*(G-SWIR1) - 0.25*NIR - 2.75*SWIR2
   principal: mndwi
 
-extraccion:
-  umbralizacion: otsu
-  subpixel: true                # CoastSat marker-controlled watershed + MDF
-  suavizado_m: 20
-  min_longitud_m: 200
+extraction:
+  thresholding: otsu
+  subpixel: true                 # CoastSat marker-controlled watershed + MDF
+  smoothing_m: 20
+  min_length_m: 200
 
-transectas:
-  separacion_m: 50
-  longitud_m: 500
-  agrupamientos:
-    - nombre: upstream_muelle
-      rango_km: [0.0, 1.5]
-    - nombre: muelle
-      rango_km: [1.5, 2.0]
-    - nombre: downstream_muelle
-      rango_km: [2.0, 4.2]
+transects:
+  spacing_m: 50
+  length_m: 500
+  groups:
+    - name: upstream_muelle
+      range_km: [0.0, 1.5]
+    - name: muelle
+      range_km: [1.5, 2.0]
+    - name: downstream_muelle
+      range_km: [2.0, 4.2]
 
-cambios:
-  metricas: [NSM, EPR, LRR, SCE]
-  referencia_epr: "1984-01-01"
+changes:
+  metrics: [NSM, EPR, LRR, SCE]
+  epr_reference: "1984-01-01"
 
-validacion:
-  referencias_bibliograficas:
+validation:
+  bibliographic_references:
     - "Merlotto et al. 2014"
     - "Isla et al. 2009"
-  metricas: [RMSE, distancia_media, desplazamiento_max]
+  metrics: [RMSE, mean_distance, max_displacement]

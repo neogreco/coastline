@@ -1,10 +1,10 @@
-"""Módulo de preprocesamiento de imágenes satelitales.
+"""Satellite image preprocessing module.
 
-Etapas:
-  1. Filtrado de nubes — cloud_mask.filtrar_escenas()  ← implementado
-  2. Coregistración   — coregister  (pendiente)
-  3. Armonización     — harmonize   (pendiente, solo multi-sensor)
+Stages:
+  1. Cloud filtering    — cloud_mask.filter_scenes()  ← implemented
+  2. Coregistration     — coregister  (pending)
+  3. Harmonization      — harmonize   (pending, multi-sensor only)
 """
-from src.preprocess.cloud_mask import filtrar_escenas
+from src.preprocess.cloud_mask import filter_scenes
 
-__all__ = ["filtrar_escenas"]
+__all__ = ["filter_scenes"]
