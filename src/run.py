@@ -13,6 +13,7 @@ from pathlib import Path
 
 from src.config import load_config
 from src.download.gee import descargar
+from src.preprocess import filtrar_escenas
 
 
 def parse_args() -> argparse.Namespace:
@@ -50,13 +51,38 @@ def main() -> int:
             n = len(res.get("metadata", {}))
             print(f"[run] descargadas {n} imágenes/carpetas")
 
-    if args.etapa in ("preprocess", "superres", "indices", "shoreline",
-                      "changes", "validate") and args.etapa != "all":
+    if args.etapa in ("preprocess", "all"):
+        print("[run] ── etapa: preprocess ──")
+        raw_dir = base_dir / "data" / "raw"
+        qa_dir  = base_dir / "data" / "qa"
+
+        total_validas = 0
+        total_rechazadas = 0
+        for sensor_name, sensor_cfg in cfg.sensores.items():
+            codigo_sensor = "S2" if sensor_name == "sentinel2" else sensor_name.upper()
+            sitio = cfg.aoi.geojson.split("/")[-1].replace("_coast.geojson", "").replace(".geojson", "")
+            max_cc = sensor_cfg.max_nubes_pct
+
+            print(f"[run]   filtrando nubes: {sitio}/{codigo_sensor}  umbral={max_cc}%")
+            validas, rechazadas = filtrar_escenas(
+                raw_dir=raw_dir,
+                sitio=sitio,
+                sensor=codigo_sensor,
+                max_cc=float(max_cc),
+                qa_dir=qa_dir,
+            )
+            total_validas    += len(validas)
+            total_rechazadas += len(rechazadas)
+            print(f"[run]   {len(validas)} válidas, {len(rechazadas)} rechazadas → {qa_dir}/escenas_validas.csv")
+
+        print(f"[run] preprocess completo: {total_validas} escenas válidas, {total_rechazadas} descartadas")
+
+    if args.etapa in ("superres", "indices", "shoreline", "changes", "validate"):
         print(f"[run] etapa '{args.etapa}' aún no implementada")
         return 1
 
     if args.etapa == "all" and not args.dry_run:
-        print("[run] etapas siguientes aún no implementadas — pipeline parcial")
+        print("[run] etapas siguientes (indices, shoreline, changes) aún no implementadas")
 
     return 0
 
