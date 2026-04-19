@@ -7,6 +7,7 @@ los distintos módulos del pipeline (CoastSat, índices, cambios, etc.).
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -50,6 +51,7 @@ class PipelineConfig:
     transectas: dict[str, Any]
     cambios: dict[str, Any]
     validacion: dict[str, Any]
+    gee_project: str = ""
     raw: dict[str, Any] = field(default_factory=dict)
 
 
@@ -68,6 +70,11 @@ def load_config(path: str | Path) -> PipelineConfig:
     for nombre, cfg in data.get("sensores", {}).items():
         sensores[nombre] = SensorConfig(**cfg)
 
+    gee_project = (
+        os.environ.get("GEE_PROJECT")
+        or data.get("gee_project", "")
+    )
+
     cfg = PipelineConfig(
         aoi=AOI(**data["aoi"]),
         periodo=Periodo(**data["periodo"]),
@@ -79,6 +86,7 @@ def load_config(path: str | Path) -> PipelineConfig:
         transectas=data.get("transectas", {}),
         cambios=data.get("cambios", {}),
         validacion=data.get("validacion", {}),
+        gee_project=gee_project,
         raw=data,
     )
     _validar(cfg)

@@ -1,0 +1,3 @@
+[submodule "external/CoastSat"]
+	path = external/CoastSat
+	url = https://github.com/kvos/CoastSat.git

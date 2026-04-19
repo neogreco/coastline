@@ -78,7 +78,13 @@ def descargar(cfg: PipelineConfig, base_dir: Path, dry_run: bool = False) -> dic
         ) from e
 
     import ee
-    ee.Initialize()
+    if not cfg.gee_project:
+        raise ValueError(
+            "gee_project no configurado. "
+            "Definirlo en el YAML (gee_project: 'mi-proyecto') "
+            "o con la variable de entorno GEE_PROJECT."
+        )
+    ee.Initialize(project=cfg.gee_project)
 
     metadata = SDS_download.retrieve_images(inputs)
     return {"inputs": inputs, "settings": settings, "metadata": metadata}
