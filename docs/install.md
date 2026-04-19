@@ -12,25 +12,35 @@ pip install -r requirements.txt
 
 ## 2. CoastSat
 
-```bash
-pip install git+https://github.com/kvos/CoastSat.git
-```
-
-O, para poder modificar:
+CoastSat no es un paquete pip estándar (no tiene `setup.py` ni `pyproject.toml`).
+Hay que clonarlo y registrarlo en el path del venv con un archivo `.pth`:
 
 ```bash
 git clone https://github.com/kvos/CoastSat.git external/CoastSat
-pip install -e external/CoastSat
+
+# Registrar en el venv (ejecutar con el venv activo)
+SITE=$(python -c "import site; print(site.getsitepackages()[0])")
+echo "$(pwd)/external/CoastSat" > "$SITE/coastsat.pth"
+```
+
+Verificar:
+```bash
+python -c "import coastsat; print('CoastSat OK')"
 ```
 
 ## 3. Google Earth Engine
 
 1. Crear cuenta en https://earthengine.google.com/
-2. Autenticarse:
+2. Crear proyecto en Google Cloud Console y habilitar la Earth Engine API.
+3. Autenticarse (el modo por defecto está bloqueado por Google; usar `gcloud`):
    ```bash
-   earthengine authenticate
+   earthengine authenticate --auth_mode=gcloud
    ```
-3. Crear proyecto GCP y vincular a GEE (requerido desde 2024).
+4. Inicializar con el proyecto GCP:
+   ```python
+   import ee
+   ee.Initialize(project='tu-proyecto-gcp')
+   ```
 
 ## 4. Verificación
 
