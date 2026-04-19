@@ -11,56 +11,56 @@ gee_project: "coastline-466410"   # reemplazar con el ID del proyecto de Google 
 
 aoi:
   geojson: data/aoi/necochea_coast.geojson
-  crs_trabajo: EPSG:32721
-  crs_salida: EPSG:32721
+  working_crs: EPSG:32721
+  output_crs: EPSG:32721
 
-periodo:
-  inicio: "2022-01-01"
-  fin:    "2024-01-01"
+period:
+  start: "2022-01-01"
+  end:   "2024-01-01"
 
-sensores:
+sensors:
   sentinel2:
-    coleccion: COPERNICUS/S2_SR_HARMONIZED
-    resolucion_m: 10
-    muestreo: mensual
-    max_nubes_pct: 15
+    collection: COPERNICUS/S2_SR_HARMONIZED
+    resolution_m: 10
+    sampling: monthly
+    max_cloud_pct: 15
 
-preproceso:
+preprocess:
   cloud_mask: true
-  coregistracion: true
+  coregistration: true
   pansharpening_L8_L9: false
-  armonizacion_inter_sensor: false
+  inter_sensor_harmonization: false
 
-superresolucion:
-  activar: false
+superresolution:
+  enabled: false
 
 indices:
   calcular:
     - mndwi
   principal: mndwi
 
-extraccion:
-  umbralizacion: otsu
+extraction:
+  thresholding: otsu
   subpixel: true
-  suavizado_m: 20
-  min_longitud_m: 200
+  smoothing_m: 20
+  min_length_m: 200
 
-transectas:
-  separacion_m: 50
-  longitud_m: 500
-  agrupamientos:
-    - nombre: upstream_muelle
-      rango_km: [0.0, 1.5]
-    - nombre: muelle
-      rango_km: [1.5, 2.0]
-    - nombre: downstream_muelle
-      rango_km: [2.0, 4.2]
+transects:
+  spacing_m: 50
+  length_m: 500
+  groups:
+    - name: upstream_muelle
+      range_km: [0.0, 1.5]
+    - name: muelle
+      range_km: [1.5, 2.0]
+    - name: downstream_muelle
+      range_km: [2.0, 4.2]
 
-cambios:
-  metricas: [NSM, EPR]
-  referencia_epr: "2023-01-01"
+changes:
+  metrics: [NSM, EPR]
+  epr_reference: "2023-01-01"
 
-validacion:
-  referencias_bibliograficas:
+validation:
+  bibliographic_references:
     - "Merlotto et al. 2014"
-  metricas: [RMSE, distancia_media]
+  metrics: [RMSE, mean_distance]

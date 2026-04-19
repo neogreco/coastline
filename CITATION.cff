@@ -1,0 +1,35 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+type: software
+title: "Spatio-temporal coastline analysis — Necochea/Quequén"
+abstract: >
+  Semi-automatic pipeline for extracting and comparing coastlines from
+  multispectral satellite imagery (Landsat 5/7/8/9 + Sentinel-2), with
+  spectral cloud detection, optional super-resolution, and spectral index
+  comparison (NDWI / MNDWI / AWEInsh). Extends CoastSat (Vos et al. 2019).
+authors:
+  - family-names: Greco
+    given-names: Emiliano Matías
+    affiliation: "Universidad Nacional del Centro de la Provincia de Buenos Aires (UNICEN), Tandil, Argentina"
+    orcid: ""
+version: "0.1.0"
+date-released: 2026-04-19
+license: MIT
+repository-code: "https://github.com/neogreco/coastline"
+keywords:
+  - coastline extraction
+  - remote sensing
+  - Sentinel-2
+  - Landsat
+  - Google Earth Engine
+  - shoreline change
+  - super-resolution
+references:
+  - type: software
+    title: "CoastSat: A Google Earth Engine-enabled Python toolkit to extract shorelines from publicly available satellite imagery"
+    authors:
+      - family-names: Vos
+        given-names: Kilian
+    year: 2019
+    doi: 10.1016/j.envsoft.2019.104528
+    url: "https://github.com/kvos/CoastSat"
