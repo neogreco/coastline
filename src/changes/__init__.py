@@ -13,7 +13,7 @@ from pathlib import Path
 
 import geopandas as gpd
 import pandas as pd
-from shapely.ops import unary_union
+from shapely.ops import linemerge, unary_union
 
 from src.changes.aggregate import (
     aggregate_by_group,
@@ -55,15 +55,25 @@ def calculate_changes(
         raise ValueError("dated_shorelines is empty")
 
     # ── 1. Baseline geometry ──────────────────────────────────────────────────
-    ref_gdf = baseline if baseline is not None else dated_shorelines[0][1]
-    if ref_gdf.empty:
-        raise ValueError("Baseline GeoDataFrame is empty — cannot generate transects.")
+    if baseline is not None:
+        crs = str(baseline.crs) if baseline.crs else cfg.aoi.working_crs
+        raw_geom = unary_union(baseline.geometry)
+    else:
+        first_nonempty = next((gdf for _, gdf in dated_shorelines if not gdf.empty), None)
+        if first_nonempty is None:
+            raise ValueError("All shorelines are empty — cannot generate transects.")
+        crs = str(first_nonempty.crs) if first_nonempty.crs else cfg.aoi.working_crs
+        # Union all observed shorelines so the baseline spans the full coastal extent,
+        # not just the (potentially fragmentary) first date.
+        all_geoms = [g for _, gdf in dated_shorelines if not gdf.empty for g in gdf.geometry]
+        raw_geom = linemerge(unary_union(all_geoms))
 
-    baseline_geom = unary_union(ref_gdf.geometry)
-    if baseline_geom.geom_type != "LineString" and hasattr(baseline_geom, "geoms"):
-        baseline_geom = max(baseline_geom.geoms, key=lambda g: g.length)
+    if raw_geom.geom_type != "LineString" and hasattr(raw_geom, "geoms"):
+        baseline_geom = max(raw_geom.geoms, key=lambda g: g.length)
+    else:
+        baseline_geom = raw_geom
 
-    crs = str(ref_gdf.crs) if ref_gdf.crs else cfg.aoi.working_crs
+    log.info("Baseline length for transects: %.0f m", baseline_geom.length)
 
     # ── 2. Generate transects ─────────────────────────────────────────────────
     transects_gdf = generate_transects(baseline_geom, cfg, crs=crs)

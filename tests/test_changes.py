@@ -231,3 +231,49 @@ def test_calculate_changes_integration(tmp_path):
     assert (valid["EPR"] - 5.0).abs().max() < 0.5, (
         f"EPR error too large: {(valid['EPR'] - 5.0).abs().max():.3f} m/yr"
     )
+
+
+def test_all_groups_populated_when_first_shoreline_is_short(tmp_path):
+    """When no baseline is given and the first dated shoreline is short,
+    calculate_changes must still generate transects spanning all groups
+    by using the union of all shorelines as the spatial reference.
+
+    Regression test for: only upstream_pier group appeared in changes.csv
+    because the first scene's shoreline was ~800 m while the full coast is 4.2 km.
+    """
+    from src.changes import calculate_changes
+
+    # Groups: upstream=[0,0.5km], downstream=[0.5,1.0km] — needs 1000 m baseline
+    cfg = _make_cfg(
+        tmp_path,
+        spacing_m=200,
+        length_m=600,
+        groups=[
+            {"name": "upstream",   "range_km": [0.0, 0.5]},
+            {"name": "downstream", "range_km": [0.5, 1.0]},
+        ],
+        metrics=["EPR"],
+    )
+
+    # First date: short shoreline — only covers the upstream half (400 m)
+    # Later dates: full-length shorelines covering both groups
+    dated = [
+        ("2022-01-01", gpd.GeoDataFrame(
+            {"geometry": [LineString([(-50, 0), (400, 0)])]},
+            crs="EPSG:32721",
+        )),
+        ("2023-01-01", gpd.GeoDataFrame(
+            {"geometry": [LineString([(-50, 5.0), (1050, 5.0)])]},
+            crs="EPSG:32721",
+        )),
+        ("2024-01-01", gpd.GeoDataFrame(
+            {"geometry": [LineString([(-50, 10.0), (1050, 10.0)])]},
+            crs="EPSG:32721",
+        )),
+    ]
+
+    metrics_df, transects_gdf = calculate_changes(dated, cfg)
+
+    groups_found = set(metrics_df["group"].unique())
+    assert "upstream" in groups_found,   "upstream group missing from metrics_df"
+    assert "downstream" in groups_found, "downstream group missing — baseline was not extended past first shoreline"
