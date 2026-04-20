@@ -195,7 +195,7 @@ def _minimal_cfg(tmp_path):
         period=Period(start="2022-01-01", end="2023-01-01"),
         sensors={"sentinel2": SensorConfig(resolution_m=int(_RES), max_cloud_pct=15)},
         preprocess={}, superresolution={},
-        indices={"calcular": ["mndwi"], "principal": "mndwi"},
+        indices={"compute": ["mndwi"], "primary": "mndwi"},
         extraction={"min_length_m": 100, "smoothing_m": 20},
         transects={}, changes={}, validation={},
     )

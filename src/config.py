@@ -90,11 +90,11 @@ def _validate(cfg: PipelineConfig) -> None:
         raise ValueError("period.start must be before period.end")
     if not cfg.sensors:
         raise ValueError("At least one sensor must be enabled")
-    principal = cfg.indices.get("principal")
-    calc = cfg.indices.get("calcular", [])
+    principal = cfg.indices.get("primary")
+    calc = cfg.indices.get("compute", [])
     if principal and principal not in calc:
         raise ValueError(
-            f"indices.principal='{principal}' not in indices.calcular={calc}"
+            f"indices.primary='{principal}' not in indices.compute={calc}"
         )
 
 

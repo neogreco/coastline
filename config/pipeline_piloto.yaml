@@ -1,13 +1,13 @@
-# Configuración PILOTO — corrida mínima para validar el pipeline end-to-end.
-# Usar antes de la corrida masiva de 40 años.
+# PILOT configuration — minimal run to validate the pipeline end-to-end.
+# Use before the full 40-year production run.
 #
-# Criterios del piloto:
-#   - Solo Sentinel-2 (máxima resolución nativa)
-#   - 12 meses de datos (2023)
-#   - Sin super-resolución (validar primero el camino nativo)
-#   - Solo MNDWI (agregar NDWI/AWEInsh una vez que MNDWI funcione)
+# Pilot criteria:
+#   - Sentinel-2 only (maximum native resolution)
+#   - 24 months of data (2022-2023)
+#   - No super-resolution (validate native path first)
+#   - All three indices (NDWI, MNDWI, AWEInsh)
 
-gee_project: "coastline-466410"   # reemplazar con el ID del proyecto de Google Cloud
+gee_project: "coastline-466410"   # replace with your Google Cloud project ID
 
 aoi:
   geojson: data/aoi/necochea_coast.geojson
@@ -35,11 +35,11 @@ superresolution:
   enabled: false
 
 indices:
-  calcular:
+  compute:
     - ndwi       # (G - NIR) / (G + NIR)
     - mndwi      # (G - SWIR1) / (G + SWIR1)
     - aweinsh    # 4*(G-SWIR1) - 0.25*NIR - 2.75*SWIR2
-  principal: ndwi
+  primary: ndwi
 
 extraction:
   thresholding: otsu
@@ -51,11 +51,11 @@ transects:
   spacing_m: 50
   length_m: 500
   groups:
-    - name: upstream_muelle
+    - name: upstream_pier
       range_km: [0.0, 1.5]
-    - name: muelle
+    - name: pier
       range_km: [1.5, 2.0]
-    - name: downstream_muelle
+    - name: downstream_pier
       range_km: [2.0, 4.2]
 
 changes:

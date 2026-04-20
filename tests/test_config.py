@@ -12,7 +12,7 @@ def test_load_config_ok():
     cfg = load_config(BASE / "config" / "pipeline.yaml")
     assert cfg.period.start < cfg.period.end
     assert "sentinel2" in cfg.sensors
-    assert cfg.indices["principal"] == "mndwi"
+    assert cfg.indices["primary"] == "mndwi"
 
 
 def test_aoi_polygon_shape():

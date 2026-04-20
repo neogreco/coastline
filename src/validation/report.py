@@ -28,23 +28,23 @@ def generate_report(
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     lines = [
-        "# Validación — Tasas de cambio costero",
+        "# Validation — Coastal Change Rates",
         "",
-        "Comparación de las tasas EPR calculadas con referencias bibliográficas.",
-        "Signo: positivo = acreción, negativo = erosión (m/año).",
+        "Comparison of computed EPR rates against bibliographic references.",
+        "Sign convention: positive = accretion, negative = erosion (m/yr).",
         "",
     ]
 
     for r in results:
-        source = r.get("source", "Fuente desconocida")
+        source = r.get("source", "Unknown source")
         lines += [
             f"## {source}",
             "",
-            f"- **RMSE**: {_fmt(r['RMSE'])} m/año",
-            f"- **Distancia media**: {_fmt(r['mean_distance'])} m/año",
+            f"- **RMSE**: {_fmt(r['RMSE'])} m/yr",
+            f"- **Mean distance**: {_fmt(r['mean_distance'])} m/yr",
             "",
-            "| Zona | Nuestro EPR | Referencia | Diferencia |",
-            "|------|-------------|------------|------------|",
+            "| Zone | Our EPR | Reference | Difference |",
+            "|------|---------|-----------|------------|",
         ]
         for zone in r["zones"]:
             our = r["our_rates"][zone]

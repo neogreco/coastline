@@ -168,7 +168,7 @@ def _stage_shoreline(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None
     log.info("── stage: shoreline ──")
     pre_dir  = base_dir / "data" / "processed" / "preprocessed"
     out_dir  = base_dir / "data" / "processed" / "shorelines"
-    indices  = cfg.indices.get("calcular", [cfg.indices.get("principal", "mndwi")])
+    indices  = cfg.indices.get("compute", [cfg.indices.get("primary", "mndwi")])
 
     ms_files = sorted(pre_dir.glob("*_ms.tif"))
     if not ms_files:
@@ -213,7 +213,7 @@ def _stage_changes(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
     log.info("── stage: changes ──")
     sl_dir    = base_dir / "data" / "processed" / "shorelines"
     out_dir   = base_dir / "data" / "results"
-    index     = cfg.indices.get("principal", "mndwi")
+    index     = cfg.indices.get("primary", "mndwi")
 
     geojsons  = sorted(sl_dir.glob(f"*_{index}.geojson"))
     if not geojsons:
@@ -247,7 +247,7 @@ def _stage_compare(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
     sl_dir       = base_dir / "data" / "processed" / "shorelines"
     transects_path = base_dir / "data" / "results" / "transects.geojson"
     out_dir      = base_dir / "data" / "results"
-    indices      = cfg.indices.get("calcular", [cfg.indices.get("principal", "mndwi")])
+    indices      = cfg.indices.get("compute", [cfg.indices.get("primary", "mndwi")])
 
     if len(indices) < 2:
         log.warning("Only one index configured (%s) — nothing to compare.", indices)
@@ -330,7 +330,7 @@ def main() -> int:
     cfg = load_config(args.config)
     log.info("AOI:     %s | %s → %s", cfg.aoi.geojson, cfg.period.start, cfg.period.end)
     log.info("sensors: %s", list(cfg.sensors))
-    log.info("index:   %s | stage: %s | dry_run: %s", cfg.indices.get("principal"), args.stage, dry_run)
+    log.info("index:   %s | stage: %s | dry_run: %s", cfg.indices.get("primary"), args.stage, dry_run)
 
     run = args.stage == "all"
 

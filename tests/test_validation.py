@@ -126,8 +126,8 @@ def test_generate_report_contains_table(tmp_path):
     out = tmp_path / "qa" / "validation.md"
     generate_report([result], out)
     text = out.read_text()
-    assert "| Zona |" in text
-    assert "| EPR |" in text or "| Nuestro EPR |" in text
+    assert "| Zone |" in text
+    assert "| Our EPR |" in text
 
 
 # ── validate (orchestrator) ───────────────────────────────────────────────────
@@ -143,7 +143,7 @@ def _make_cfg(tmp_path, sources=None):
         period=Period(start="2022-01-01", end="2024-01-01"),
         sensors={"sentinel2": SensorConfig()},
         preprocess={}, superresolution={},
-        indices={"calcular": ["mndwi"], "principal": "mndwi"},
+        indices={"compute": ["mndwi"], "primary": "mndwi"},
         extraction={}, transects={}, changes={},
         validation={
             "bibliographic_references": sources,
@@ -157,7 +157,7 @@ def test_validate_returns_results(tmp_path):
 
     metrics_df = pd.DataFrame({
         "transect_id": [0, 1, 2],
-        "group":       ["upstream_muelle", "upstream_muelle", "downstream_muelle"],
+        "group":       ["upstream_pier", "upstream_pier", "downstream_pier"],
         "n_obs":       [3, 3, 3],
         "EPR":         [-1.5, -1.8, 1.4],
     })
@@ -175,7 +175,7 @@ def test_validate_writes_report(tmp_path):
 
     metrics_df = pd.DataFrame({
         "transect_id": [0],
-        "group":       ["upstream_muelle"],
+        "group":       ["upstream_pier"],
         "n_obs":       [3],
         "EPR":         [-1.5],
     })
@@ -191,7 +191,7 @@ def test_validate_skips_unknown_source(tmp_path):
 
     metrics_df = pd.DataFrame({
         "transect_id": [0],
-        "group":       ["upstream_muelle"],
+        "group":       ["upstream_pier"],
         "n_obs":       [3],
         "EPR":         [-1.5],
     })
@@ -206,7 +206,7 @@ def test_validate_no_epr_column(tmp_path):
 
     metrics_df = pd.DataFrame({
         "transect_id": [0],
-        "group":       ["upstream_muelle"],
+        "group":       ["upstream_pier"],
         "n_obs":       [3],
     })
     cfg = _make_cfg(tmp_path)

@@ -14,13 +14,13 @@ from __future__ import annotations
 # Zone names must match cfg.transects.groups[*].name
 _REFERENCES: dict[str, dict[str, float]] = {
     "Merlotto et al. 2014": {
-        "upstream_muelle":    -1.8,
-        "muelle":             -0.4,
-        "downstream_muelle":   1.6,
+        "upstream_pier":    -1.8,
+        "pier":             -0.4,
+        "downstream_pier":   1.6,
     },
     "Isla et al. 2009": {
-        "upstream_muelle":    -2.1,
-        "downstream_muelle":   1.3,
+        "upstream_pier":    -2.1,
+        "downstream_pier":   1.3,
     },
 }
 

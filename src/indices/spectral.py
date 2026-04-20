@@ -1,6 +1,6 @@
-"""Índices espectrales para extracción de línea de costa.
+"""Spectral indices for coastal shoreline extraction.
 
-Referencias:
+References:
     McFeeters (1996) — NDWI
     Xu (2006) — MNDWI
     Feyisa et al. (2014) — AWEInsh

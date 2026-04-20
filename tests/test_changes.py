@@ -30,7 +30,7 @@ def _make_cfg(tmp_path, *, spacing_m=100, length_m=500, groups=None, metrics=Non
         period=Period(start="2022-01-01", end="2024-01-01"),
         sensors={"sentinel2": SensorConfig()},
         preprocess={}, superresolution={},
-        indices={"calcular": ["mndwi"], "principal": "mndwi"},
+        indices={"compute": ["mndwi"], "primary": "mndwi"},
         extraction={"min_length_m": 100, "smoothing_m": 20},
         transects={"spacing_m": spacing_m, "length_m": length_m, "groups": groups},
         changes={"metrics": metrics},

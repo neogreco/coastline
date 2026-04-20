@@ -220,7 +220,7 @@ def _minimal_cfg(tmp_path, *, coregistration=False, harmonization=False):
         period=Period(start="2022-01-01", end="2023-01-01"),
         sensors={"sentinel2": SensorConfig(max_cloud_pct=15)},
         preprocess={"coregistration": coregistration, "inter_sensor_harmonization": harmonization},
-        superresolution={}, indices={"calcular": ["mndwi"], "principal": "mndwi"},
+        superresolution={}, indices={"compute": ["mndwi"], "primary": "mndwi"},
         extraction={}, transects={}, changes={}, validation={},
     )
 

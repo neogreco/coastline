@@ -1,4 +1,4 @@
-# Configuración del pipeline de extracción de línea de costa
+# Coastal shoreline extraction pipeline configuration
 # Tesis Greco — UNICEN 2026
 
 aoi:
@@ -39,11 +39,11 @@ superresolution:
   apply_only_to: sentinel2
 
 indices:
-  calcular:
+  compute:
     - ndwi       # (G - NIR) / (G + NIR)
     - mndwi      # (G - SWIR1) / (G + SWIR1)
     - aweinsh    # 4*(G-SWIR1) - 0.25*NIR - 2.75*SWIR2
-  principal: mndwi
+  primary: mndwi
 
 extraction:
   thresholding: otsu
@@ -55,11 +55,11 @@ transects:
   spacing_m: 50
   length_m: 500
   groups:
-    - name: upstream_muelle
+    - name: upstream_pier
       range_km: [0.0, 1.5]
-    - name: muelle
+    - name: pier
       range_km: [1.5, 2.0]
-    - name: downstream_muelle
+    - name: downstream_pier
       range_km: [2.0, 4.2]
 
 changes:
