@@ -123,20 +123,38 @@ Los parámetros principales en `config/pipeline_piloto.yaml`:
 
 ---
 
-## Estado actual (piloto)
+## Resultados del piloto (S2 · 2022-2024)
 
-- [x] Descarga S2 2022-2024 vía CoastSat/GEE — 338 escenas descargadas
-- [x] Filtro de nubes — 234 válidas (69 %), umbral 15 %
-- [x] Coregistración sub-píxel sobre NIR
-- [x] Extracción de línea de costa MNDWI + Otsu + marching squares
-- [x] 234 líneas de costa GeoJSON en `data/processed/shorelines/`
-- [x] NSM / EPR por transecta en `data/results/changes.csv`
-- [x] Validación vs. Merlotto et al. 2014 en `data/qa/validation.md`
-- [x] Figuras §8 en `data/qa/figuras/`
-- [ ] Corrida masiva pipeline.yaml (L5/7/8/9 + S2 · 1984-2026)
-- [ ] Comparación multi-índice (NDWI vs MNDWI vs AWEInsh)
+| Métrica | Valor |
+|---|---|
+| Escenas descargadas | 338 |
+| Escenas válidas (cc ≤ 15 %) | 234 (69 %) |
+| Período cubierto | 2022-01-05 → 2024-12-20 |
+| Líneas de costa MNDWI | 234 |
+| Líneas de costa NDWI | 227 |
+| Líneas de costa AWEInsh | 0 (S2 no tiene SWIR2) |
+| Longitud media de línea | ~24 km por escena |
+| Transectas generadas | 16 (baseline 750 m) |
+| EPR medio upstream | −16.6 ± 6.5 m/año |
+| NSM medio upstream | −49 ± 19 m (2022-2024) |
+| RMSE MNDWI vs NDWI | 159 m |
+| RMSE vs Merlotto 2014 | 14.8 m/año |
+
+**Limitaciones conocidas del piloto:**
+- La baseline para transectas se deriva del primer GeoJSON (segmento más largo = 750 m). Las zonas `muelle` y `downstream_muelle` no tienen cobertura. Solución para producción: usar una baseline manualmente digitalizada o implementar merge de segmentos.
+- El período 2022-2024 (3 años) es corto vs. las referencias bibliográficas (décadas) — EPR inflado por variabilidad interanual.
+- AWEInsh requiere banda SWIR2 (solo Landsat). La comparación tri-índice aplica en `pipeline.yaml`.
+
+## Estado del desarrollo
+
+- [x] Módulos implementados: `preprocess` · `shoreline` · `changes` · `validation` · `comparison`
+- [x] Pipeline end-to-end (`src/run.py`) con 6 stages
+- [x] 70 tests unitarios e integración
+- [x] Piloto S2 2022-2024 corrido y documentado
+- [ ] Baseline manual para cubrir las 3 zonas del muelle
+- [ ] Corrida masiva `pipeline.yaml` (L5/7/8/9 + S2 · 1984-2026)
+- [ ] Comparación tri-índice con Landsat (incluye AWEInsh)
 - [ ] Super-resolución S2 (DSen2)
-- [ ] Análisis efecto muelle con serie completa
 
 ---
 

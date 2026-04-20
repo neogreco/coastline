@@ -23,6 +23,7 @@ from src.download.gee import download
 from src.preprocess import filter_scenes, prepare_scene
 from src.shoreline import extract_shoreline
 from src.changes import calculate_changes
+from src.comparison import compare_indices
 from src.validation import validate
 
 log = logging.getLogger(__name__)
@@ -167,37 +168,41 @@ def _stage_shoreline(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None
     log.info("── stage: shoreline ──")
     pre_dir  = base_dir / "data" / "processed" / "preprocessed"
     out_dir  = base_dir / "data" / "processed" / "shorelines"
-    index    = cfg.indices.get("principal", "mndwi")
+    indices  = cfg.indices.get("calcular", [cfg.indices.get("principal", "mndwi")])
 
     ms_files = sorted(pre_dir.glob("*_ms.tif"))
     if not ms_files:
         log.warning("No preprocessed scenes found in %s — run preprocess first.", pre_dir)
         return
 
-    log.info("extracting shorelines for %d scenes (index=%s)", len(ms_files), index)
+    log.info("extracting shorelines: %d scenes × %d indices %s", len(ms_files), len(indices), indices)
 
     for ms_path in ms_files:
-        stem     = ms_path.stem.replace("_ms", "")
-        out_path = out_dir / f"{stem}_{index}.geojson"
-        if out_path.exists():
-            log.info("skip %s (shoreline already extracted)", stem)
-            continue
+        stem  = ms_path.stem.replace("_ms", "")
+        scene = None                                  # load once, reuse for all indices
 
-        if dry_run:
-            log.info("dry-run: would extract %s", stem)
-            continue
+        for index in indices:
+            out_path = out_dir / f"{stem}_{index}.geojson"
+            if out_path.exists():
+                continue
 
-        log.info("extract_shoreline: %s", stem)
-        scene = _load_scene(ms_path)
-        gdf   = extract_shoreline(scene, index, cfg)
+            if dry_run:
+                log.info("dry-run: would extract %s [%s]", stem, index)
+                continue
 
-        if gdf.empty:
-            log.warning("%s: no shoreline extracted", stem)
-            continue
+            if scene is None:
+                scene = _load_scene(ms_path)
 
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        gdf.to_file(out_path, driver="GeoJSON")
-        log.info("%s: %d segments, total %.0f m", stem, len(gdf), gdf["length_m"].sum())
+            gdf = extract_shoreline(scene, index, cfg)
+            if gdf.empty:
+                log.warning("%s [%s]: no shoreline extracted", stem, index)
+                continue
+
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            gdf.to_file(out_path, driver="GeoJSON")
+
+        if scene is not None:
+            log.info("extracted %s — indices: %s", stem, indices)
 
     log.info("shoreline stage done")
 
@@ -235,6 +240,44 @@ def _stage_changes(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
     )
 
 
+# ── stage: compare ────────────────────────────────────────────────────────────
+
+def _stage_compare(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
+    log.info("── stage: compare ──")
+    sl_dir       = base_dir / "data" / "processed" / "shorelines"
+    transects_path = base_dir / "data" / "results" / "transects.geojson"
+    out_dir      = base_dir / "data" / "results"
+    indices      = cfg.indices.get("calcular", [cfg.indices.get("principal", "mndwi")])
+
+    if len(indices) < 2:
+        log.warning("Only one index configured (%s) — nothing to compare.", indices)
+        return
+
+    if not transects_path.exists():
+        log.warning("transects.geojson not found — run changes first.")
+        return
+
+    transects_gdf = gpd.read_file(transects_path)
+    crs           = str(transects_gdf.crs)
+
+    log.info("comparing indices: %s over transects in %s", indices, transects_path)
+
+    if dry_run:
+        log.info("dry-run: would compare %s", indices)
+        return
+
+    positions_df, summary_df, per_transect_df = compare_indices(
+        sl_dir, transects_gdf, indices, crs
+    )
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    positions_df.to_csv(out_dir / "comparison_positions.csv", index=False)
+    summary_df.to_csv(out_dir / "comparison_summary.csv", index=False)
+    per_transect_df.to_csv(out_dir / "comparison_per_transect.csv", index=False)
+
+    log.info("compare done — summary:\n%s", summary_df.to_string(index=False))
+
+
 # ── stage: validate ───────────────────────────────────────────────────────────
 
 def _stage_validate(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
@@ -262,7 +305,7 @@ def _stage_validate(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
 
 # ── main ──────────────────────────────────────────────────────────────────────
 
-_STAGES = ["download", "preprocess", "shoreline", "changes", "validate"]
+_STAGES = ["download", "preprocess", "shoreline", "changes", "compare", "validate"]
 
 
 def parse_args() -> argparse.Namespace:
@@ -302,6 +345,9 @@ def main() -> int:
 
     if run or args.stage == "changes":
         _stage_changes(cfg, base_dir, dry_run)
+
+    if run or args.stage == "compare":
+        _stage_compare(cfg, base_dir, dry_run)
 
     if run or args.stage == "validate":
         _stage_validate(cfg, base_dir, dry_run)

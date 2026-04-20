@@ -36,8 +36,10 @@ superresolution:
 
 indices:
   calcular:
-    - mndwi
-  principal: mndwi
+    - ndwi       # (G - NIR) / (G + NIR)
+    - mndwi      # (G - SWIR1) / (G + SWIR1)
+    - aweinsh    # 4*(G-SWIR1) - 0.25*NIR - 2.75*SWIR2
+  principal: ndwi
 
 extraction:
   thresholding: otsu
