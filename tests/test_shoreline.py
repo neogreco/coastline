@@ -162,25 +162,29 @@ def test_to_linestrings():
 # ── extract_shoreline (integration) ──────────────────────────────────────────
 
 def _make_synthetic_scene(size: int = 64, resolution_m: float = _RES):
-    """Builds a minimal scene dict with a clear water/land boundary at mid-column."""
+    """Builds a 6-band scene dict (blue, green, red, nir, swir1, swir2) with a clear
+    water/land boundary at mid-column — covers all three indices including AWEInsh."""
     from affine import Affine
-    import rasterio
 
-    # Array: 5 bands, uint16, 10 000 = reflectance 1.0
-    data = np.zeros((5, size, size), dtype=np.uint16)
-    # Water half (right): high green, low SWIR1 → MNDWI > 0
+    # Array: 6 bands (blue=0, green=1, red=2, nir=3, swir1=4, swir2=5), uint16
+    data = np.zeros((6, size, size), dtype=np.uint16)
+    # Water half (right): high green, low SWIR → positive NDWI/MNDWI/AWEInsh
     data[1, :, size // 2:] = 3000   # Green
-    data[4, :, size // 2:] = 500    # SWIR1
-    # Land half (left): low green, high SWIR1 → MNDWI < 0
+    data[3, :, size // 2:] = 500    # NIR
+    data[4, :, size // 2:] = 400    # SWIR1
+    data[5, :, size // 2:] = 300    # SWIR2
+    # Land half (left): low green, high SWIR → negative indices
     data[1, :, : size // 2] = 1000
+    data[3, :, : size // 2] = 2500
     data[4, :, : size // 2] = 2500
+    data[5, :, : size // 2] = 2000
 
     transform = Affine(resolution_m, 0.0, 300_000.0, 0.0, -resolution_m, 6_000_000.0)
 
     return {
         "array":              data,
         "cloud_mask":         np.zeros((size, size), dtype=bool),
-        "initial_water_mask": data[1] > data[4],
+        "initial_water_mask": data[1] > data[3],
         "transform":          transform,
         "crs":                "EPSG:32721",
     }
@@ -214,3 +218,32 @@ def test_extract_integration(tmp_path):
     assert gdf.crs is not None
     assert all(isinstance(g, LineString) for g in gdf.geometry)
     assert all(gdf["length_m"] > 0)
+
+
+def test_all_indices_produced(tmp_path):
+    """All three indices (ndwi, mndwi, aweinsh) must produce a non-empty shoreline
+    when the scene has 6 bands (blue, green, red, nir, swir1, swir2)."""
+    from src.shoreline import extract_shoreline
+
+    scene = _make_synthetic_scene(size=64)
+    cfg   = _minimal_cfg(tmp_path)
+
+    results = {}
+    for index in ["ndwi", "mndwi", "aweinsh"]:
+        gdf = extract_shoreline(scene, index=index, cfg=cfg)
+        results[index] = len(gdf)
+
+    for index, count in results.items():
+        assert count > 0, f"index={index} produced no shoreline (count={count})"
+
+
+def test_aweinsh_fails_gracefully_on_5band_scene(tmp_path):
+    """AWEInsh must raise ValueError (not silently return empty) when SWIR2 is absent."""
+    from src.shoreline import extract_shoreline
+
+    scene_5band = _make_synthetic_scene(size=64)
+    scene_5band["array"] = scene_5band["array"][:5]   # drop SWIR2
+    cfg = _minimal_cfg(tmp_path)
+
+    with pytest.raises(ValueError, match="swir2"):
+        extract_shoreline(scene_5band, index="aweinsh", cfg=cfg)

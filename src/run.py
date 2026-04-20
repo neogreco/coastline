@@ -192,8 +192,14 @@ def _stage_shoreline(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None
 
             if scene is None:
                 scene = _load_scene(ms_path)
+                log.debug("%s — %d bands loaded", ms_path.name, scene["array"].shape[0])
 
-            gdf = extract_shoreline(scene, index, cfg)
+            try:
+                gdf = extract_shoreline(scene, index, cfg)
+            except Exception as exc:
+                log.warning("%s [%s]: extraction failed — %s", stem, index, exc)
+                continue
+
             if gdf.empty:
                 log.warning("%s [%s]: no shoreline extracted", stem, index)
                 continue
