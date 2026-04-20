@@ -22,6 +22,7 @@ from src.config import PipelineConfig, load_config
 from src.download.gee import download
 from src.preprocess import filter_scenes, prepare_scene
 from src.shoreline import extract_shoreline
+from src.superres import upsample_scenes
 from src.changes import calculate_changes
 from src.comparison import compare_indices
 from src.validation import validate
@@ -162,11 +163,44 @@ def _stage_preprocess(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> Non
     log.info("preprocess done: %d valid, %d rejected", total_valid, total_rejected)
 
 
+# ── stage: superres ───────────────────────────────────────────────────────────
+
+def _stage_superres(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
+    log.info("── stage: superres ──")
+    sr_cfg = cfg.superresolution
+    if not sr_cfg.get("enabled", False):
+        log.info("superresolution disabled in config — nothing to do.")
+        return
+
+    pre_dir = base_dir / "data" / "processed" / "preprocessed"
+    out_dir = base_dir / "data" / "processed" / "superres"
+    model   = sr_cfg.get("model", "bicubic")
+    factor  = int(sr_cfg.get("factor", 4))
+
+    ms_files = sorted(pre_dir.glob("*_ms.tif"))
+    log.info(
+        "superres: model=%s  factor=%d×  scenes=%d  %s → %s",
+        model, factor, len(ms_files), pre_dir, out_dir,
+    )
+
+    if dry_run:
+        log.info("dry-run: would upsample %d scenes with model=%s", len(ms_files), model)
+        return
+
+    n = upsample_scenes(pre_dir, out_dir, cfg)
+    log.info("superres stage done: %d scenes written to %s", n, out_dir)
+
+
 # ── stage: shoreline ──────────────────────────────────────────────────────────
 
 def _stage_shoreline(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
     log.info("── stage: shoreline ──")
-    pre_dir  = base_dir / "data" / "processed" / "preprocessed"
+    sr_enabled = cfg.superresolution.get("enabled", False)
+    if sr_enabled:
+        pre_dir = base_dir / "data" / "processed" / "superres"
+        log.info("superresolution enabled — reading from %s", pre_dir)
+    else:
+        pre_dir = base_dir / "data" / "processed" / "preprocessed"
     out_dir  = base_dir / "data" / "processed" / "shorelines"
     indices  = cfg.indices.get("compute", [cfg.indices.get("primary", "mndwi")])
 
@@ -311,7 +345,7 @@ def _stage_validate(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
 
 # ── main ──────────────────────────────────────────────────────────────────────
 
-_STAGES = ["download", "preprocess", "shoreline", "changes", "compare", "validate"]
+_STAGES = ["download", "preprocess", "superres", "shoreline", "changes", "compare", "validate"]
 
 
 def parse_args() -> argparse.Namespace:
@@ -345,6 +379,9 @@ def main() -> int:
 
     if run or args.stage == "preprocess":
         _stage_preprocess(cfg, base_dir, dry_run)
+
+    if run or args.stage == "superres":
+        _stage_superres(cfg, base_dir, dry_run)
 
     if run or args.stage == "shoreline":
         _stage_shoreline(cfg, base_dir, dry_run)

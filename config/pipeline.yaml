@@ -34,8 +34,9 @@ preprocess:
 
 superresolution:
   enabled: true
-  model: dsen2                   # options: dsen2 | sr4rs | sen2res | satlas
+  model: dsen2                   # options: dsen2 | bicubic | none
   factor: 4                      # 10 m → 2.5 m
+  weights_path: models/dsen2_s2_weights.pth   # download from Lanaras et al. GitHub
   apply_only_to: sentinel2
 
 indices:
