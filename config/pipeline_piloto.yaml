@@ -58,6 +58,14 @@ transects:
     - name: downstream_pier
       range_km: [2.0, 4.2]
 
+tide:
+  enable: false                          # set true to apply tidal correction
+  source: shn_csv                        # "shn_csv" | "fes2014"
+  csv_path: data/external/tides_quequen.csv
+  beach_slope: 0.025                     # dimensionless (1:40 sandy beach)
+  reference_level_m: 0.0                 # MSL
+  seaward_side: left                     # left = north for Necochea (W→E traversal)
+
 changes:
   metrics: [NSM, EPR]
   epr_reference: "2023-01-01"

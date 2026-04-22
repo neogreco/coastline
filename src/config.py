@@ -44,6 +44,7 @@ class PipelineConfig:
     transects: dict[str, Any]
     changes: dict[str, Any]
     validation: dict[str, Any]
+    tide: dict[str, Any] = field(default_factory=dict)
     gee_project: str = ""
     raw: dict[str, Any] = field(default_factory=dict)
 
@@ -76,6 +77,7 @@ def load_config(path: str | Path) -> PipelineConfig:
         transects=data.get("transects", {}),
         changes=data.get("changes", {}),
         validation=data.get("validation", {}),
+        tide=data.get("tide", {}),
         gee_project=gee_project,
         raw=data,
     )

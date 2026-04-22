@@ -23,6 +23,7 @@ from src.download.gee import download
 from src.preprocess import filter_scenes, prepare_scene
 from src.shoreline import extract_shoreline
 from src.superres import upsample_scenes
+from src.tides import correct_shorelines
 from src.changes import calculate_changes
 from src.comparison import compare_indices
 from src.validation import validate
@@ -247,11 +248,78 @@ def _stage_shoreline(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None
     log.info("shoreline stage done")
 
 
+# ── stage: tide ───────────────────────────────────────────────────────────────
+
+def _stage_tide(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
+    log.info("── stage: tide ──")
+    tide_cfg = cfg.tide
+    if not tide_cfg.get("enable", False):
+        log.info("tide correction disabled in config — nothing to do.")
+        return
+
+    sl_dir  = base_dir / "data" / "processed" / "shorelines"
+    out_dir = base_dir / "data" / "processed" / "shorelines_corrected"
+    indices = cfg.indices.get("compute", [cfg.indices.get("primary", "mndwi")])
+
+    geojsons = sorted(sl_dir.glob("*.geojson"))
+    if not geojsons:
+        log.warning("No shorelines found in %s — run shoreline first.", sl_dir)
+        return
+
+    log.info(
+        "tide correction: source=%s  slope=%.4f  ref=%.2f m  files=%d",
+        tide_cfg.get("source", "shn_csv"),
+        float(tide_cfg.get("beach_slope", 0.025)),
+        float(tide_cfg.get("reference_level_m", 0.0)),
+        len(geojsons),
+    )
+
+    if dry_run:
+        log.info("dry-run: would correct %d shoreline files", len(geojsons))
+        return
+
+    import geopandas as gpd
+    from shapely.geometry import box
+
+    # Derive AOI centroid for FES2014 queries
+    aoi_centroid = None
+    try:
+        aoi_gdf = gpd.read_file(base_dir / cfg.aoi.geojson)
+        c = aoi_gdf.to_crs("EPSG:4326").unary_union.centroid
+        aoi_centroid = (c.y, c.x)
+        log.info("AOI centroid: lat=%.4f lon=%.4f", *aoi_centroid)
+    except Exception as exc:
+        log.warning("Could not compute AOI centroid (%s) — using Necochea default", exc)
+
+    # Process each index independently
+    for index in indices:
+        index_files = sorted(sl_dir.glob(f"*_{index}.geojson"))
+        if not index_files:
+            log.warning("No files for index '%s' — skipping", index)
+            continue
+
+        dated = [(f.stem.replace(f"_{index}", "")[:10], gpd.read_file(f)) for f in index_files]
+        corrected = correct_shorelines(dated, cfg, aoi_centroid=aoi_centroid)
+
+        out_dir.mkdir(parents=True, exist_ok=True)
+        for (date_str, corr_gdf), orig_path in zip(corrected, index_files):
+            out_path = out_dir / orig_path.name
+            if not corr_gdf.empty:
+                corr_gdf.to_file(out_path, driver="GeoJSON")
+
+        log.info("tide correction done for index '%s': %d files → %s", index, len(index_files), out_dir)
+
+
 # ── stage: changes ────────────────────────────────────────────────────────────
 
 def _stage_changes(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
     log.info("── stage: changes ──")
-    sl_dir    = base_dir / "data" / "processed" / "shorelines"
+    tide_enabled = cfg.tide.get("enable", False)
+    if tide_enabled:
+        sl_dir = base_dir / "data" / "processed" / "shorelines_corrected"
+        log.info("tide correction enabled — reading from %s", sl_dir)
+    else:
+        sl_dir = base_dir / "data" / "processed" / "shorelines"
     out_dir   = base_dir / "data" / "results"
     index     = cfg.indices.get("primary", "mndwi")
 
@@ -345,7 +413,7 @@ def _stage_validate(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
 
 # ── main ──────────────────────────────────────────────────────────────────────
 
-_STAGES = ["download", "preprocess", "superres", "shoreline", "changes", "compare", "validate"]
+_STAGES = ["download", "preprocess", "superres", "shoreline", "tide", "changes", "compare", "validate"]
 
 
 def parse_args() -> argparse.Namespace:
@@ -385,6 +453,9 @@ def main() -> int:
 
     if run or args.stage == "shoreline":
         _stage_shoreline(cfg, base_dir, dry_run)
+
+    if run or args.stage == "tide":
+        _stage_tide(cfg, base_dir, dry_run)
 
     if run or args.stage == "changes":
         _stage_changes(cfg, base_dir, dry_run)
