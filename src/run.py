@@ -336,11 +336,25 @@ def _stage_changes(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
 
     log.info("computing changes over %d shorelines", len(dated))
 
+    baseline_gdf = None
+    baseline_path_str = cfg.transects.get("baseline")
+    if baseline_path_str:
+        baseline_path = base_dir / baseline_path_str
+        if baseline_path.exists():
+            baseline_gdf = gpd.read_file(baseline_path)
+            log.info(
+                "Using manual baseline: %s (length=%.0f m)",
+                baseline_path,
+                baseline_gdf.geometry.length.sum(),
+            )
+        else:
+            log.warning("transects.baseline path not found: %s — falling back to auto-baseline", baseline_path)
+
     if dry_run:
         log.info("dry-run: would run calculate_changes on %d dates", len(dated))
         return
 
-    metrics_df, transects_gdf = calculate_changes(dated, cfg, output_dir=out_dir)
+    metrics_df, transects_gdf = calculate_changes(dated, cfg, baseline=baseline_gdf, output_dir=out_dir)
     log.info(
         "changes done: %d transects, metrics: %s",
         len(transects_gdf),
