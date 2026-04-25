@@ -10,9 +10,9 @@ BASE = Path(__file__).resolve().parent.parent
 
 def test_load_config_ok():
     cfg = load_config(BASE / "config" / "pipeline.yaml")
-    assert cfg.periodo.inicio < cfg.periodo.fin
-    assert "sentinel2" in cfg.sensores
-    assert cfg.indices["principal"] == "mndwi"
+    assert cfg.period.start < cfg.period.end
+    assert "sentinel2" in cfg.sensors
+    assert cfg.indices["primary"] == "mndwi"
 
 
 def test_aoi_polygon_shape():

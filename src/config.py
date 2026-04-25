@@ -1,9 +1,4 @@
-"""Carga y validación del archivo de configuración del pipeline.
-
-El archivo YAML (`config/pipeline.yaml`) describe un experimento completo.
-Este módulo lo lee, lo valida y lo traduce a las estructuras que esperan
-los distintos módulos del pipeline (CoastSat, índices, cambios, etc.).
-"""
+"""Pipeline configuration loader and validator."""
 from __future__ import annotations
 
 import json
@@ -15,60 +10,56 @@ from typing import Any
 import yaml
 
 
-# ------------- Dataclasses tipadas ----------------------------------
-
 @dataclass
 class AOI:
     geojson: Path
-    crs_trabajo: str = "EPSG:32721"
-    crs_salida: str = "EPSG:32721"
+    working_crs: str = "EPSG:32721"
+    output_crs: str = "EPSG:32721"
 
 
 @dataclass
-class Periodo:
-    inicio: str
-    fin: str
+class Period:
+    start: str
+    end: str
 
 
 @dataclass
 class SensorConfig:
-    colecciones: list[str] = field(default_factory=list)
-    coleccion: str | None = None
-    resolucion_m: int = 10
-    muestreo: str = "mensual"
-    max_nubes_pct: int = 20
+    collections: list[str] = field(default_factory=list)
+    collection: str | None = None
+    resolution_m: int = 10
+    sampling: str = "monthly"
+    max_cloud_pct: int = 20
 
 
 @dataclass
 class PipelineConfig:
     aoi: AOI
-    periodo: Periodo
-    sensores: dict[str, SensorConfig]
-    preproceso: dict[str, Any]
-    superresolucion: dict[str, Any]
+    period: Period
+    sensors: dict[str, SensorConfig]
+    preprocess: dict[str, Any]
+    superresolution: dict[str, Any]
     indices: dict[str, Any]
-    extraccion: dict[str, Any]
-    transectas: dict[str, Any]
-    cambios: dict[str, Any]
-    validacion: dict[str, Any]
+    extraction: dict[str, Any]
+    transects: dict[str, Any]
+    changes: dict[str, Any]
+    validation: dict[str, Any]
+    tide: dict[str, Any] = field(default_factory=dict)
     gee_project: str = ""
     raw: dict[str, Any] = field(default_factory=dict)
 
 
-# ------------- Carga --------------------------------------------------
-
 def load_config(path: str | Path) -> PipelineConfig:
-    """Lee y valida el YAML de configuración."""
     path = Path(path)
     if not path.exists():
-        raise FileNotFoundError(f"No existe el archivo de configuración: {path}")
+        raise FileNotFoundError(f"Config file not found: {path}")
 
     with path.open("r", encoding="utf-8") as f:
         data = yaml.safe_load(f)
 
-    sensores = {}
-    for nombre, cfg in data.get("sensores", {}).items():
-        sensores[nombre] = SensorConfig(**cfg)
+    sensors = {}
+    for name, cfg in data.get("sensors", {}).items():
+        sensors[name] = SensorConfig(**cfg)
 
     gee_project = (
         os.environ.get("GEE_PROJECT")
@@ -77,43 +68,40 @@ def load_config(path: str | Path) -> PipelineConfig:
 
     cfg = PipelineConfig(
         aoi=AOI(**data["aoi"]),
-        periodo=Periodo(**data["periodo"]),
-        sensores=sensores,
-        preproceso=data.get("preproceso", {}),
-        superresolucion=data.get("superresolucion", {}),
+        period=Period(**data["period"]),
+        sensors=sensors,
+        preprocess=data.get("preprocess", {}),
+        superresolution=data.get("superresolution", {}),
         indices=data.get("indices", {}),
-        extraccion=data.get("extraccion", {}),
-        transectas=data.get("transectas", {}),
-        cambios=data.get("cambios", {}),
-        validacion=data.get("validacion", {}),
+        extraction=data.get("extraction", {}),
+        transects=data.get("transects", {}),
+        changes=data.get("changes", {}),
+        validation=data.get("validation", {}),
+        tide=data.get("tide", {}),
         gee_project=gee_project,
         raw=data,
     )
-    _validar(cfg)
+    _validate(cfg)
     return cfg
 
 
-def _validar(cfg: PipelineConfig) -> None:
+def _validate(cfg: PipelineConfig) -> None:
     if not cfg.aoi.geojson:
-        raise ValueError("aoi.geojson no definido")
-    if cfg.periodo.inicio >= cfg.periodo.fin:
-        raise ValueError("periodo.inicio debe ser anterior a periodo.fin")
-    if not cfg.sensores:
-        raise ValueError("Debe habilitarse al menos un sensor")
-    principal = cfg.indices.get("principal")
-    calc = cfg.indices.get("calcular", [])
+        raise ValueError("aoi.geojson not defined")
+    if cfg.period.start >= cfg.period.end:
+        raise ValueError("period.start must be before period.end")
+    if not cfg.sensors:
+        raise ValueError("At least one sensor must be enabled")
+    principal = cfg.indices.get("primary")
+    calc = cfg.indices.get("compute", [])
     if principal and principal not in calc:
         raise ValueError(
-            f"indices.principal='{principal}' no está en indices.calcular={calc}"
+            f"indices.primary='{principal}' not in indices.compute={calc}"
         )
 
 
-# ------------- Utilidad: polígono del AOI ---------------------------
-
 def load_aoi_polygon(cfg: PipelineConfig, base_dir: Path) -> list[list[float]]:
-    """Devuelve el polígono del AOI en el formato que espera CoastSat:
-    lista de [lon, lat] como floats.
-    """
+    """Returns the AOI polygon in the format expected by CoastSat: list of [lon, lat]."""
     geo_path = base_dir / cfg.aoi.geojson
     with geo_path.open("r", encoding="utf-8") as f:
         gj = json.load(f)

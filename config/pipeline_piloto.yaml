@@ -1,66 +1,85 @@
-# Configuración PILOTO — corrida mínima para validar el pipeline end-to-end.
-# Usar antes de la corrida masiva de 40 años.
+# PILOT configuration — minimal run to validate the pipeline end-to-end.
+# Use before the full 40-year production run.
 #
-# Criterios del piloto:
-#   - Solo Sentinel-2 (máxima resolución nativa)
-#   - 12 meses de datos (2023)
-#   - Sin super-resolución (validar primero el camino nativo)
-#   - Solo MNDWI (agregar NDWI/AWEInsh una vez que MNDWI funcione)
+# Pilot criteria:
+#   - Sentinel-2 only (maximum native resolution)
+#   - 24 months of data (2022-2023)
+#   - No super-resolution (validate native path first)
+#   - All three indices (NDWI, MNDWI, AWEInsh)
 
-gee_project: "coastline-466410"   # reemplazar con el ID del proyecto de Google Cloud
+gee_project: "coastline-466410"   # replace with your Google Cloud project ID
+
+download:
+  force_redownload: true    # re-downloading to include B12 (SWIR2) for AWEInsh
 
 aoi:
   geojson: data/aoi/necochea_coast.geojson
-  crs_trabajo: EPSG:32721
-  crs_salida: EPSG:32721
+  working_crs: EPSG:32721
+  output_crs: EPSG:32721
 
-periodo:
-  inicio: "2022-01-01"
-  fin:    "2024-01-01"
+period:
+  start: "2010-01-01"
+  end:   "2019-01-01"
 
-sensores:
+sensors:
   sentinel2:
-    coleccion: COPERNICUS/S2_SR_HARMONIZED
-    resolucion_m: 10
-    muestreo: mensual
-    max_nubes_pct: 15
+    collection: COPERNICUS/S2_SR_HARMONIZED
+    resolution_m: 10
+    sampling: monthly
+    max_cloud_pct: 5
 
-preproceso:
+preprocess:
   cloud_mask: true
-  coregistracion: true
+  coregistration: true
   pansharpening_L8_L9: false
-  armonizacion_inter_sensor: false
+  inter_sensor_harmonization: false
 
-superresolucion:
-  activar: false
+superresolution:
+  enabled: true
+  model: bicubic
+  factor: 4
 
 indices:
-  calcular:
-    - mndwi
-  principal: mndwi
+  compute:
+    - ndwi       # (G - NIR) / (G + NIR)
+    - mndwi      # (G - SWIR1) / (G + SWIR1)
+    - aweinsh    # 4*(G-SWIR1) - 0.25*NIR - 2.75*SWIR2
+  primary: ndwi
 
-extraccion:
-  umbralizacion: otsu
+extraction:
+  thresholding: otsu
   subpixel: true
-  suavizado_m: 20
-  min_longitud_m: 200
+  smoothing_m: 20
+  min_length_m: 500
+  reference_shoreline: data/aoi/baseline.geojson
+  max_dist_from_ref_m: 150
 
-transectas:
-  separacion_m: 50
-  longitud_m: 500
-  agrupamientos:
-    - nombre: upstream_muelle
-      rango_km: [0.0, 1.5]
-    - nombre: muelle
-      rango_km: [1.5, 2.0]
-    - nombre: downstream_muelle
-      rango_km: [2.0, 4.2]
+transects:
+  baseline: data/aoi/baseline.geojson   # digitize in QGIS (W→E, EPSG:32721) then uncomment
+  spacing_m: 50
+  length_m: 500
+  seaward_side: right   # right = south for Necochea (W→E baseline, ocean to the south)
+  groups:
+    - name: upstream_pier
+      range_km: [0.0, 1.5]
+    - name: pier
+      range_km: [1.5, 2.0]
+    - name: downstream_pier
+      range_km: [2.0, 4.2]
 
-cambios:
-  metricas: [NSM, EPR]
-  referencia_epr: "2023-01-01"
+tide:
+  enable: false                          # set true to apply tidal correction
+  source: shn_csv                        # "shn_csv" | "fes2014"
+  csv_path: data/external/tides_quequen.csv
+  beach_slope: 0.025                     # dimensionless (1:40 sandy beach)
+  reference_level_m: 0.0                 # MSL
+  seaward_side: left                     # left = north for Necochea (W→E traversal)
 
-validacion:
-  referencias_bibliograficas:
+changes:
+  metrics: [NSM, EPR]
+  epr_reference: "2023-01-01"
+
+validation:
+  bibliographic_references:
     - "Merlotto et al. 2014"
-  metricas: [RMSE, distancia_media]
+  metrics: [RMSE, mean_distance]
