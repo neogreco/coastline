@@ -35,7 +35,9 @@ preprocess:
   inter_sensor_harmonization: false
 
 superresolution:
-  enabled: false
+  enabled: true
+  model: bicubic
+  factor: 4
 
 indices:
   compute:

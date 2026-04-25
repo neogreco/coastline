@@ -205,10 +205,11 @@ def _stage_shoreline(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None
     sr_enabled = cfg.superresolution.get("enabled", False)
     if sr_enabled:
         pre_dir = base_dir / "data" / "processed" / "superres"
-        log.info("superresolution enabled — reading from %s", pre_dir)
+        out_dir = base_dir / "data" / "processed" / "shorelines_sr"
+        log.info("superresolution enabled — reading from %s, writing to %s", pre_dir, out_dir)
     else:
         pre_dir = base_dir / "data" / "processed" / "preprocessed"
-    out_dir  = base_dir / "data" / "processed" / "shorelines"
+        out_dir = base_dir / "data" / "processed" / "shorelines"
     indices  = cfg.indices.get("compute", [cfg.indices.get("primary", "mndwi")])
 
     ms_files = sorted(pre_dir.glob("*_ms.tif"))

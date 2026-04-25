@@ -86,7 +86,23 @@ Crear `src/coastsat_adapter/` con:
 
 **Acceptance:** tabla de ablación poblada; statement claro sobre si DSen2 mejora, iguala o empeora.
 
-### 5. Limpieza y documentación (0.5 día)
+### 5. Análisis de sesgo AWEInsh — sistemático vs zonal (0.5 día)
+
+**Motivación:** AWEInsh tiende a dar RMSE alto frente a NDWI/MNDWI porque es más agresivo en agua turbia y detecta más el frente de saturación. El interés científico es saber si ese sesgo es **uniforme** (offset constante → corregible) o **zona-dependiente** (proxy de pluma turbia ligada al muelle → resultado de fondo). Cualquiera de los dos outcomes es publicable.
+
+**Procedimiento:**
+1. Pre-requisito: items 1–3 hechos (AWEInsh con paridad).
+2. Por transecta × fecha: calcular `Δ = posición_AWEInsh − posición_NDWI` (NDWI como referencia).
+3. Agregar por zona (upstream_pier / pier / downstream_pier): media, desvío, IQR.
+4. Test estadístico: Kruskal-Wallis sobre Δ entre las 3 zonas (H0: misma distribución).
+5. Plots: boxplot de Δ por zona + scatter Δ vs distancia al muelle (km de baseline) con línea de tendencia.
+6. Persistir en `data/qa/aweinsh_bias.md` con: tabla de estadísticas, p-value KW, interpretación en 1 párrafo.
+
+**Test:** `tests/test_index_bias.py::test_compute_signed_offset` — sintético con offset conocido de 5 m → recupera 5±0.1.
+
+**Acceptance:** markdown poblado + figuras `data/qa/figuras/aweinsh_bias_boxplot.png` y `aweinsh_bias_scatter.png`. Statement explícito: "el sesgo de AWEInsh resultó {sistemático con offset = X m | zona-dependiente con gradiente Y m/km hacia el muelle}".
+
+### 6. Limpieza y documentación (0.5 día)
 
 - Borrar módulos marcados.
 - Actualizar `docs/install.md` con nueva dependencia explícita de CoastSat.
@@ -115,10 +131,11 @@ Crear `src/coastsat_adapter/` con:
 | 2. Wrapper transects + convención | 0.5 |
 | 3. Wrapper tides + SHN CSV | 1.0 |
 | 4. Ablación super-res | 1.0 |
-| 5. Limpieza + docs | 0.5 |
-| **Total** | **4.5 días** |
+| 5. Análisis sesgo AWEInsh | 0.5 |
+| 6. Limpieza + docs | 0.5 |
+| **Total** | **5.0 días** |
 
-vs Phase 3 v1 (3–4 días) → **+1 día** de costo, pero deuda técnica resuelta y aporte académico más defendible.
+vs Phase 3 v1 (3–4 días) → **+1.5 días** de costo, pero deuda técnica resuelta + aporte académico más defendible + análisis multi-índice con interpretación física, no solo descriptivo.
 
 ---
 
