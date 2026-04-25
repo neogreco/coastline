@@ -21,6 +21,7 @@ from rasterio.transform import from_bounds
 from src.config import PipelineConfig, load_config
 from src.download.gee import download
 from src.preprocess import filter_scenes, prepare_scene
+from src.preprocess.cloud_mask import select_best_per_month
 from src.shoreline import extract_shoreline
 from src.superres import upsample_scenes
 from src.tides import correct_shorelines
@@ -137,6 +138,11 @@ def _stage_preprocess(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> Non
         total_valid    += len(valid)
         total_rejected += len(rejected)
         log.info("%d valid, %d rejected", len(valid), len(rejected))
+
+        if sensor_cfg.get("sampling") == "monthly":
+            qa_csv = qa_dir / "valid_scenes.csv"
+            valid  = select_best_per_month(valid, qa_csv)
+            total_valid = len(valid)
 
         if dry_run or not valid:
             continue

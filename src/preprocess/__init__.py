@@ -65,6 +65,17 @@ def prepare_scene(
         transform = src.transform
         crs       = str(src.crs)
 
+    # Stack SWIR bands from the companion swir.tif (B11 = SWIR1, B12 = SWIR2).
+    # Replaces band 4 (s2cloudless) so the final layout matches _BANDS in extract.py:
+    #   [0=B2/blue, 1=B3/green, 2=B4/red, 3=B8/NIR, 4=B11/SWIR1, 5=B12/SWIR2]
+    swir_path = img_path.parent.parent / "swir" / img_path.name.replace("_ms", "_swir")
+    if swir_path.exists():
+        with rasterio.open(swir_path) as src:
+            swir_data = src.read()   # (1, H, W) for B11-only; (2, H, W) after B12 added
+        data = np.concatenate([data[:4], swir_data], axis=0)
+    else:
+        log.warning("swir.tif not found for %s — MNDWI/AWEInsh will use wrong band", img_path.name)
+
     stem = img_path.stem.replace("_ms", "")
     mask_path = img_path.parent.parent / "mask" / f"{stem}_mask.tif"
 
