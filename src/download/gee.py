@@ -25,7 +25,7 @@ def build_coastsat_inputs(
     for name in cfg.sensors:
         sat_list.extend(_SAT_MAP.get(name, []))
 
-    return {
+    inputs: dict = {
         "polygon": [polygon],
         "dates": [cfg.period.start, cfg.period.end],
         "sat_list": sat_list,
@@ -33,6 +33,9 @@ def build_coastsat_inputs(
         "filepath": str(base_dir / "data" / "raw"),
         "landsat_collection": "C02",
     }
+    if cfg.raw.get("download", {}).get("force_redownload", False):
+        inputs["force_redownload"] = True
+    return inputs
 
 
 def build_coastsat_settings(cfg: PipelineConfig) -> dict[str, Any]:

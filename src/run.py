@@ -21,6 +21,7 @@ from rasterio.transform import from_bounds
 from src.config import PipelineConfig, load_config
 from src.download.gee import download
 from src.preprocess import filter_scenes, prepare_scene
+from src.preprocess.cloud_mask import select_best_per_month
 from src.shoreline import extract_shoreline
 from src.superres import upsample_scenes
 from src.tides import correct_shorelines
@@ -138,6 +139,11 @@ def _stage_preprocess(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> Non
         total_rejected += len(rejected)
         log.info("%d valid, %d rejected", len(valid), len(rejected))
 
+        if sensor_cfg.sampling == "monthly":
+            qa_csv = qa_dir / "valid_scenes.csv"
+            valid  = select_best_per_month(valid, qa_csv)
+            total_valid = len(valid)
+
         if dry_run or not valid:
             continue
 
@@ -199,10 +205,11 @@ def _stage_shoreline(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None
     sr_enabled = cfg.superresolution.get("enabled", False)
     if sr_enabled:
         pre_dir = base_dir / "data" / "processed" / "superres"
-        log.info("superresolution enabled — reading from %s", pre_dir)
+        out_dir = base_dir / "data" / "processed" / "shorelines_sr"
+        log.info("superresolution enabled — reading from %s, writing to %s", pre_dir, out_dir)
     else:
         pre_dir = base_dir / "data" / "processed" / "preprocessed"
-    out_dir  = base_dir / "data" / "processed" / "shorelines"
+        out_dir = base_dir / "data" / "processed" / "shorelines"
     indices  = cfg.indices.get("compute", [cfg.indices.get("primary", "mndwi")])
 
     ms_files = sorted(pre_dir.glob("*_ms.tif"))
@@ -336,11 +343,25 @@ def _stage_changes(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
 
     log.info("computing changes over %d shorelines", len(dated))
 
+    baseline_gdf = None
+    baseline_path_str = cfg.transects.get("baseline")
+    if baseline_path_str:
+        baseline_path = base_dir / baseline_path_str
+        if baseline_path.exists():
+            baseline_gdf = gpd.read_file(baseline_path)
+            log.info(
+                "Using manual baseline: %s (length=%.0f m)",
+                baseline_path,
+                baseline_gdf.geometry.length.sum(),
+            )
+        else:
+            log.warning("transects.baseline path not found: %s — falling back to auto-baseline", baseline_path)
+
     if dry_run:
         log.info("dry-run: would run calculate_changes on %d dates", len(dated))
         return
 
-    metrics_df, transects_gdf = calculate_changes(dated, cfg, output_dir=out_dir)
+    metrics_df, transects_gdf = calculate_changes(dated, cfg, baseline=baseline_gdf, output_dir=out_dir)
     log.info(
         "changes done: %d transects, metrics: %s",
         len(transects_gdf),
@@ -352,7 +373,8 @@ def _stage_changes(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
 
 def _stage_compare(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
     log.info("── stage: compare ──")
-    sl_dir       = base_dir / "data" / "processed" / "shorelines"
+    sr_enabled = cfg.superresolution.get("enabled", False)
+    sl_dir = base_dir / "data" / "processed" / ("shorelines_sr" if sr_enabled else "shorelines")
     transects_path = base_dir / "data" / "results" / "transects.geojson"
     out_dir      = base_dir / "data" / "results"
     indices      = cfg.indices.get("compute", [cfg.indices.get("primary", "mndwi")])

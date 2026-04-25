@@ -16,7 +16,7 @@ from skimage.registration import phase_cross_correlation
 
 log = logging.getLogger(__name__)
 
-# NIR band in CoastSat ms.tif: 0=Blue 1=Green 2=Red 3=NIR 4=SWIR1
+# NIR band in CoastSat raw ms.tif: 0=Blue 1=Green 2=Red 3=NIR 4=s2cloudless
 _REG_BAND = 3
 # Sub-pixel precision: 1/upsample_factor pixels
 _UPSAMPLE = 100

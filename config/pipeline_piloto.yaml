@@ -9,21 +9,24 @@
 
 gee_project: "coastline-466410"   # replace with your Google Cloud project ID
 
+download:
+  force_redownload: true    # re-downloading to include B12 (SWIR2) for AWEInsh
+
 aoi:
   geojson: data/aoi/necochea_coast.geojson
   working_crs: EPSG:32721
   output_crs: EPSG:32721
 
 period:
-  start: "2022-01-01"
-  end:   "2024-01-01"
+  start: "2010-01-01"
+  end:   "2019-01-01"
 
 sensors:
   sentinel2:
     collection: COPERNICUS/S2_SR_HARMONIZED
     resolution_m: 10
     sampling: monthly
-    max_cloud_pct: 15
+    max_cloud_pct: 5
 
 preprocess:
   cloud_mask: true
@@ -32,7 +35,9 @@ preprocess:
   inter_sensor_harmonization: false
 
 superresolution:
-  enabled: false
+  enabled: true
+  model: bicubic
+  factor: 4
 
 indices:
   compute:
@@ -45,11 +50,15 @@ extraction:
   thresholding: otsu
   subpixel: true
   smoothing_m: 20
-  min_length_m: 200
+  min_length_m: 500
+  reference_shoreline: data/aoi/baseline.geojson
+  max_dist_from_ref_m: 150
 
 transects:
+  baseline: data/aoi/baseline.geojson   # digitize in QGIS (W→E, EPSG:32721) then uncomment
   spacing_m: 50
   length_m: 500
+  seaward_side: right   # right = south for Necochea (W→E baseline, ocean to the south)
   groups:
     - name: upstream_pier
       range_km: [0.0, 1.5]

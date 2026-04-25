@@ -32,7 +32,7 @@ def _make_cfg(tmp_path, *, spacing_m=100, length_m=500, groups=None, metrics=Non
         preprocess={}, superresolution={},
         indices={"compute": ["mndwi"], "primary": "mndwi"},
         extraction={"min_length_m": 100, "smoothing_m": 20},
-        transects={"spacing_m": spacing_m, "length_m": length_m, "groups": groups},
+        transects={"spacing_m": spacing_m, "length_m": length_m, "groups": groups, "seaward_side": "left"},
         changes={"metrics": metrics},
         validation={},
     )
@@ -277,3 +277,47 @@ def test_all_groups_populated_when_first_shoreline_is_short(tmp_path):
     groups_found = set(metrics_df["group"].unique())
     assert "upstream" in groups_found,   "upstream group missing from metrics_df"
     assert "downstream" in groups_found, "downstream group missing — baseline was not extended past first shoreline"
+
+
+def test_manual_baseline_covers_all_groups(tmp_path):
+    """When a manual 5 km baseline is passed, all configured groups receive transects.
+
+    Regression for: auto-baseline from the first (short) shoreline left pier and
+    downstream_pier with zero transects in Necochea pilot.
+    """
+    cfg = _make_cfg(
+        tmp_path,
+        spacing_m=200,
+        length_m=600,
+        groups=[
+            {"name": "upstream_pier",   "range_km": [0.0, 1.5]},
+            {"name": "pier",            "range_km": [1.5, 2.0]},
+            {"name": "downstream_pier", "range_km": [2.0, 4.2]},
+        ],
+        metrics=["EPR"],
+    )
+
+    # Manual baseline spanning the full 4 200 m AOI
+    baseline_line = LineString([(0, 0), (4200, 0)])
+    baseline_gdf  = gpd.GeoDataFrame({"geometry": [baseline_line]}, crs="EPSG:32721")
+
+    # Three full-length shorelines shifting uniformly — content doesn't matter here
+    dated = [
+        (f"202{i+2}-01-01", gpd.GeoDataFrame(
+            {"geometry": [LineString([(-100, float(i) * 5), (4300, float(i) * 5)])]},
+            crs="EPSG:32721",
+        ))
+        for i in range(3)
+    ]
+
+    from src.changes import calculate_changes
+    metrics_df, transects_gdf = calculate_changes(dated, cfg, baseline=baseline_gdf)
+
+    groups_found = set(metrics_df["group"].unique())
+    assert "upstream_pier"   in groups_found, "upstream_pier missing"
+    assert "pier"            in groups_found, "pier missing"
+    assert "downstream_pier" in groups_found, "downstream_pier missing"
+
+    for name in ("upstream_pier", "pier", "downstream_pier"):
+        count = (transects_gdf["group"] == name).sum()
+        assert count >= 1, f"group '{name}' has no transects in transects_gdf"

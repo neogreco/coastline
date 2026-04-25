@@ -23,7 +23,8 @@ _RED_MIN: int = 1800
 _NIR_MIN: int = 1200
 _BLUE_GREEN_RATIO: float = 0.85
 
-# Band order in CoastSat ms.tif: 0=Blue, 1=Green, 2=Red, 3=NIR, 4=SWIR1
+# Band order in CoastSat raw ms.tif: 0=Blue, 1=Green, 2=Red, 3=NIR, 4=s2cloudless
+# After prepare_scene stacks swir.tif: 0=Blue, 1=Green, 2=Red, 3=NIR, 4=SWIR1(B11), 5=SWIR2(B12)
 _BAND_BLUE = 0
 _BAND_GREEN = 1
 _BAND_RED = 2
@@ -155,3 +156,44 @@ def filter_scenes(
         site, sensor, len(valid), len(rejected), max_cc,
     )
     return valid, rejected
+
+
+def select_best_per_month(valid: list[Path], qa_csv: Path) -> list[Path]:
+    """From a list of valid ms_paths, keep one scene per calendar month.
+
+    Selects the scene with the lowest cc_max for each (year, month) pair,
+    using the QA CSV written by filter_scenes.  Scenes not present in the CSV
+    are kept as-is (preserves safety when the CSV is stale).
+
+    Returns a sorted list of selected paths.
+    """
+    if not qa_csv.exists() or not valid:
+        return valid
+
+    df = pd.read_csv(qa_csv)
+    path_to_cc: dict[str, float] = dict(zip(df["ms_path"], df["cc_max"]))
+
+    monthly: dict[tuple[int, int], tuple[float, Path]] = {}
+    unmatched: list[Path] = []
+
+    for p in valid:
+        cc = path_to_cc.get(str(p))
+        if cc is None:
+            unmatched.append(p)
+            continue
+        date_str = "-".join(p.stem.split("-")[:3])
+        try:
+            dt = pd.to_datetime(date_str)
+        except Exception:
+            unmatched.append(p)
+            continue
+        key = (dt.year, dt.month)
+        if key not in monthly or cc < monthly[key][0]:
+            monthly[key] = (cc, p)
+
+    selected = sorted([v for _, v in monthly.values()]) + sorted(unmatched)
+    log.info(
+        "Monthly selection: %d scenes → %d (one best per month)",
+        len(valid), len(selected),
+    )
+    return selected

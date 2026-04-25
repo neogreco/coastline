@@ -27,8 +27,14 @@ def generate_transects(
 ) -> gpd.GeoDataFrame:
     """Generates perpendicular transects at regular intervals along a baseline.
 
-    Transects are centered on the baseline. The perpendicular direction follows
-    the left-hand normal (90° CCW from the travel direction).
+    Transects follow DSAS sign convention: start = landward, end = seaward.
+    This ensures positive EPR = accretion (shoreline moved seaward) and
+    negative EPR = erosion (shoreline retreated landward).
+
+    The seaward side is controlled by cfg.transects.seaward_side:
+      "right" — seaward is to the right of the baseline travel direction
+                (use for S-hemisphere south-facing coasts, e.g. Necochea W→E)
+      "left"  — seaward is to the left of the baseline travel direction
 
     Args:
         baseline:  Baseline LineString in a projected CRS (metres).
@@ -38,11 +44,12 @@ def generate_transects(
     Returns:
         GeoDataFrame with columns: transect_id, group, distance_m, geometry.
     """
-    t_cfg     = cfg.transects
-    spacing_m = float(t_cfg.get("spacing_m", 50))
-    length_m  = float(t_cfg.get("length_m", 500))
-    groups    = t_cfg.get("groups", [])
-    out_crs   = crs or cfg.aoi.working_crs
+    t_cfg        = cfg.transects
+    spacing_m    = float(t_cfg.get("spacing_m", 50))
+    length_m     = float(t_cfg.get("length_m", 500))
+    groups       = t_cfg.get("groups", [])
+    seaward_side = t_cfg.get("seaward_side", "right")
+    out_crs      = crs or cfg.aoi.working_crs
 
     total     = baseline.length
     distances = np.arange(0.0, total, spacing_m)
@@ -59,12 +66,19 @@ def generate_transects(
         if norm < 1e-10:
             continue
 
-        # Left-hand perpendicular unit vector (CCW rotation)
+        # Left-hand perpendicular unit vector (CCW rotation from travel direction)
         px, py = -dy / norm, dx / norm
         half   = length_m / 2.0
 
-        start = Point(pt.x - px * half, pt.y - py * half)
-        end   = Point(pt.x + px * half, pt.y + py * half)
+        # DSAS convention: start = landward, end = seaward
+        # seaward_side="right": left-hand perp points landward → start = +perp, end = -perp
+        # seaward_side="left":  left-hand perp points seaward  → start = -perp, end = +perp
+        if seaward_side == "right":
+            start = Point(pt.x + px * half, pt.y + py * half)
+            end   = Point(pt.x - px * half, pt.y - py * half)
+        else:
+            start = Point(pt.x - px * half, pt.y - py * half)
+            end   = Point(pt.x + px * half, pt.y + py * half)
 
         rows.append({
             "transect_id": i,
@@ -74,7 +88,7 @@ def generate_transects(
         })
 
     log.info(
-        "Generated %d transects (spacing=%.0f m, length=%.0f m)",
-        len(rows), spacing_m, length_m,
+        "Generated %d transects (spacing=%.0f m, length=%.0f m, seaward_side=%s)",
+        len(rows), spacing_m, length_m, seaward_side,
     )
     return gpd.GeoDataFrame(rows, crs=out_crs)

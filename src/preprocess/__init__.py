@@ -17,7 +17,7 @@ import rasterio
 
 from src.config import PipelineConfig
 from src.preprocess.cloud_mask import filter_scenes, spectral_mask_array
-from src.preprocess.coregister import coregister
+from src.preprocess.coregister import coregister, estimate_shift, apply_shift
 from src.preprocess.harmonize import harmonize
 
 log = logging.getLogger(__name__)
@@ -66,6 +66,51 @@ def prepare_scene(
         crs       = str(src.crs)
 
     stem = img_path.stem.replace("_ms", "")
+
+    # ── 2. Coregistration (on ms bands, before SWIR stack) ───────────────────
+    # Must run before stacking SWIR so the NIR band index is stable.
+    # We estimate the shift from ms, then apply the same shift to SWIR.
+    coregistered = False
+    shift_px: float = 0.0
+    row_shift = col_shift = 0.0
+
+    if preprocess_cfg.get("coregistration", False):
+        if reference_path is not None:
+            with rasterio.open(reference_path) as src:
+                ref_data = src.read()
+            row_shift, col_shift = estimate_shift(data, ref_data)
+            shift_px = float(np.hypot(row_shift, col_shift))
+            max_val = float(np.iinfo(data.dtype).max)
+            data = np.clip(
+                apply_shift(data, row_shift, col_shift), 0, max_val
+            ).astype(data.dtype)
+            coregistered = True
+            log.info(
+                "Coregistration %s: shift=(%.2f px, %.2f px)  |Δ|=%.2f px",
+                img_path.name, row_shift, col_shift, shift_px,
+            )
+        else:
+            log.warning(
+                "coregistration=true but no reference_path given for %s — skipping",
+                img_path.name,
+            )
+
+    # ── 3. Stack SWIR bands (B11, B12) from companion swir.tif ───────────────
+    # Layout: [0=B2/blue, 1=B3/green, 2=B4/red, 3=B8/NIR, 4=B11/SWIR1, 5=B12/SWIR2]
+    swir_path = img_path.parent.parent / "swir" / img_path.name.replace("_ms", "_swir")
+    if swir_path.exists():
+        with rasterio.open(swir_path) as src:
+            swir_data = src.read().astype(np.float64)
+        if coregistered:
+            swir_data = np.clip(
+                apply_shift(swir_data, row_shift, col_shift), 0, 65535
+            )
+        data = np.concatenate(
+            [data[:4], swir_data.astype(data.dtype)], axis=0
+        )
+    else:
+        log.warning("swir.tif not found for %s — MNDWI/AWEInsh will use wrong band", img_path.name)
+
     mask_path = img_path.parent.parent / "mask" / f"{stem}_mask.tif"
 
     if mask_path.exists():
@@ -75,7 +120,7 @@ def prepare_scene(
         log.warning("No QA60 mask found for %s — using spectral only", img_path.name)
         qa60 = np.zeros(data.shape[1:], dtype=bool)
 
-    # ── 2. Combined cloud mask ────────────────────────────────────────────────
+    # ── 4. Combined cloud mask ────────────────────────────────────────────────
     spectral = spectral_mask_array(data)
     cloud_mask = qa60 | spectral
 
@@ -89,28 +134,13 @@ def prepare_scene(
         float(cloud_mask.sum() / n_pixels * 100),
     )
 
-    # ── 3. Coregistration ─────────────────────────────────────────────────────
-    coregistered = False
-    shift_px: float = 0.0
-
-    if preprocess_cfg.get("coregistration", False):
-        if reference_path is not None:
-            data, info = coregister(img_path, reference_path)
-            coregistered = True
-            shift_px = info["shift_magnitude_px"]
-        else:
-            log.warning(
-                "coregistration=true but no reference_path given for %s — skipping",
-                img_path.name,
-            )
-
-    # ── 4. Harmonization ──────────────────────────────────────────────────────
+    # ── 5. Harmonization ──────────────────────────────────────────────────────
     harmonized = False
     if preprocess_cfg.get("inter_sensor_harmonization", False):
         data = harmonize(data, source_sensor, target_sensor)
         harmonized = True
 
-    # ── 5. Initial water mask (NDWI > 0 ↔ green > nir) ──────────────────────
+    # ── 6. Initial water mask (NDWI > 0 ↔ green > nir) ──────────────────────
     green = data[_BAND_GREEN].astype(np.int32)
     nir   = data[_BAND_NIR].astype(np.int32)
     initial_water_mask = (green - nir) > 0
