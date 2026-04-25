@@ -1,14 +1,15 @@
-# Validación — Tasas de cambio costero
+# Validation — Coastal Change Rates
 
-Comparación de las tasas EPR calculadas con referencias bibliográficas.
-Signo: positivo = acreción, negativo = erosión (m/año).
+Comparison of computed EPR rates against bibliographic references.
+Sign convention: positive = accretion, negative = erosion (m/yr).
 
 ## Merlotto et al. 2014
 
-- **RMSE**: 26.17 m/año
-- **Distancia media**: 25.19 m/año
+- **RMSE**: 9.51 m/yr
+- **Mean distance**: 8.34 m/yr
 
-| Zona | Nuestro EPR | Referencia | Diferencia |
-|------|-------------|------------|------------|
-| muelle | -32.68 | -0.40 | -32.28 |
-| upstream_muelle | -19.90 | -1.80 | -18.10 |
+| Zone | Our EPR | Reference | Difference |
+|------|---------|-----------|------------|
+| downstream_pier | 16.26 | 1.60 | +14.66 |
+| pier | 5.87 | -0.40 | +6.27 |
+| upstream_pier | 2.30 | -1.80 | +4.10 |
