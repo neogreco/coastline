@@ -139,7 +139,7 @@ def _stage_preprocess(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> Non
         total_rejected += len(rejected)
         log.info("%d valid, %d rejected", len(valid), len(rejected))
 
-        if sensor_cfg.get("sampling") == "monthly":
+        if sensor_cfg.sampling == "monthly":
             qa_csv = qa_dir / "valid_scenes.csv"
             valid  = select_best_per_month(valid, qa_csv)
             total_valid = len(valid)
