@@ -373,7 +373,8 @@ def _stage_changes(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
 
 def _stage_compare(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
     log.info("── stage: compare ──")
-    sl_dir       = base_dir / "data" / "processed" / "shorelines"
+    sr_enabled = cfg.superresolution.get("enabled", False)
+    sl_dir = base_dir / "data" / "processed" / ("shorelines_sr" if sr_enabled else "shorelines")
     transects_path = base_dir / "data" / "results" / "transects.geojson"
     out_dir      = base_dir / "data" / "results"
     indices      = cfg.indices.get("compute", [cfg.indices.get("primary", "mndwi")])

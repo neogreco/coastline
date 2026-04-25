@@ -50,7 +50,9 @@ extraction:
   thresholding: otsu
   subpixel: true
   smoothing_m: 20
-  min_length_m: 200
+  min_length_m: 500
+  reference_shoreline: data/aoi/baseline.geojson
+  max_dist_from_ref_m: 150
 
 transects:
   baseline: data/aoi/baseline.geojson   # digitize in QGIS (W→E, EPSG:32721) then uncomment

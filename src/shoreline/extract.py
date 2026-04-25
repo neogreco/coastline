@@ -104,6 +104,33 @@ def extract_shoreline(
         len(lines), min_length_m,
     )
 
+    # ── 6. Reference shoreline filter ────────────────────────────────────────
+    ref_path = extraction_cfg.get("reference_shoreline")
+    if ref_path and lines:
+        max_dist_m = float(extraction_cfg.get("max_dist_from_ref_m", 150))
+        ref_gdf = gpd.read_file(Path(ref_path))
+        if str(ref_gdf.crs) != str(crs):
+            ref_gdf = ref_gdf.to_crs(crs)
+        buffer_geom = ref_gdf.geometry.union_all().buffer(max_dist_m)
+
+        clipped: list[LineString] = []
+        for line in lines:
+            part = line.intersection(buffer_geom)
+            if part.is_empty:
+                continue
+            if part.geom_type == "LineString":
+                if part.length >= min_length_m:
+                    clipped.append(part)
+            elif part.geom_type in ("MultiLineString", "GeometryCollection"):
+                for g in part.geoms:
+                    if g.geom_type == "LineString" and g.length >= min_length_m:
+                        clipped.append(g)
+        log.info(
+            "After ref-shoreline filter (±%.0f m): %d → %d segments",
+            max_dist_m, len(lines), len(clipped),
+        )
+        lines = clipped
+
     if not lines:
         return gpd.GeoDataFrame(
             columns=["geometry", "index_name", "threshold", "length_m"],
@@ -111,7 +138,7 @@ def extract_shoreline(
             crs=cfg.aoi.output_crs,
         )
 
-    # ── 6. Build GeoDataFrame and reproject ──────────────────────────────────
+    # ── 7. Build GeoDataFrame and reproject ──────────────────────────────────
     lengths = [line.length for line in lines]
     gdf = gpd.GeoDataFrame(
         {
