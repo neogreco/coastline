@@ -134,13 +134,36 @@ Las dos series no son directamente comparables aunque ambas estén en TOA, porqu
 
 Item heredado de Phase 3 v2. Lo movemos acá porque desbloquea figuras de §8.5 que hoy están vacías.
 
-1. Descargar pesos DSen2 desde https://github.com/lanha/DSen2 → `models/dsen2_s2_weights.pth` (gitignored).
-2. Tres corridas con `pipeline_piloto.yaml` sobre Necochea:
-   - A: `superresolution.enabled: false` (nativo 10 m).
-   - B: `superresolution.enabled: true, model: bicubic` (control "más píxeles").
-   - C: `superresolution.enabled: true, model: dsen2`.
-3. Comparar shoreline RMSE vs Merlotto en `data/qa/superres_ablation.md`.
-4. Statement explícito: si DSen2 mejora vs bicúbico, el aporte es real (la red está agregando información, no solo upscaling); si solo iguala, el aporte es nulo (cualquier upscaling sirve).
+**Nota previa — descarte de DSen2:** las pesos pre-entrenadas de Lanaras 2018 (https://github.com/lanha/DSen2) corresponden a la tarea de fusión de bandas 20 m → 10 m, no a SISR 4× (10 m → 2,5 m). La arquitectura `DSen2Net` actual del repo (`src/superres/dsen2.py`) es una variante EDSR custom que no es load-compatible con esos pesos. Documentado en §7.4 y §8.5 como decisión metodológica.
+
+**Modelo principal seleccionado:** **CARN sobre Sen2Venµs** vía Evoland sentinel2_superresolution (Apache-2.0, soporta las 10 bandas multiespectrales incluyendo SWIR1+SWIR2 — necesario para preservar AWEInsh post-SR — factor 2× a 5 m, ejecutable en CPU).
+
+**Modelo secundario opcional:** **LDSR-S2** (OpenSR/ESA) para una mini-comparación cualitativa sobre 10–20 escenas, solo NDWI (no soporta SWIR). Usar solo si Evoland queda funcional y queda margen de tiempo.
+
+### Pasos
+
+1. Instalar Evoland en el venv del proyecto y descargar pesos pre-entrenados (incluidos en el repo, no requieren registro):
+   ```bash
+   pip install git+https://github.com/Evoland-Land-Monitoring-Evolution/sentinel2_superresolution.git
+   ```
+2. Crear adaptador `src/superres/carn_evoland.py` con función `apply_carn_evoland(scene_path, out_path)` que envuelva el CLI de Evoland sobre productos L1C/L2A.
+3. Crear `config/pipeline_piloto_sr_carn.yaml` con `superresolution: { enabled: true, model: carn_evoland, scale: 2 }`.
+4. Tres corridas sobre las mismas 200+ escenas del piloto:
+   - A: `superresolution.enabled: false` (nativo 10 m, baseline).
+   - B: `superresolution.enabled: true, model: bicubic, scale: 2` (control de upscaling sin información aprendida).
+   - C: `superresolution.enabled: true, model: carn_evoland, scale: 2` (modelo principal).
+5. Repetir extracción de los 3 índices (NDWI/MNDWI/AWEInsh), cálculo de cambios y validación contra Merlotto en cada una.
+6. Reportar en `data/qa/superres_ablation.md`:
+   - Tabla EPR por zona × índice × modelo SR.
+   - Tabla RMSE vs Merlotto por modelo SR.
+   - Tabla ΔEPR transecto-a-transecto entre cada SR y nativo.
+7. Statement final: si CARN mejora vs bicúbico ≥0.5 m/año el aporte es real (red agrega información aprendida); si la diferencia es <0.5 m/año el aporte es nulo (sub-píxel sobre 10 m nativo satura la precisión alcanzable a escala decadal). Cualquiera de los dos resultados es publicable; el segundo refuerza el aporte (iv) de la tesis sobre validación bibliográfica.
+
+**Opcional — discusión cualitativa LDSR-S2** (0.5 día extra si hay margen):
+- Procesar 10 escenas con LDSR-S2 sobre RGB+NIR (4 bandas).
+- Calcular solo NDWI (no soporta MNDWI/AWEInsh por falta de SWIR).
+- Inspección visual de líneas + tabla RMSE NDWI-LDSR vs NDWI-CARN vs NDWI-nativo sobre esas 10 escenas.
+- Discusión de hallucination en §8.5 con referencia a Donike et al. 2025.
 
 ---
 
@@ -148,7 +171,7 @@ Item heredado de Phase 3 v2. Lo movemos acá porque desbloquea figuras de §8.5 
 
 | Sección nueva | Contenido | Origen |
 |---|---|---|
-| §8.5 | Ablación super-res nativo / bicúbico / DSen2 | Item 3 |
+| §8.5 | Ablación super-res nativo / bicúbico / CARN-Evoland (+ opcional LDSR-S2) con métrica downstream task-driven | Item 3 |
 | §8.6 | Comparación sedimentaria vs acantilado por índice | Item 1 |
 | §8.7 | Pipeline cross-sensor con NIR sintético validado | Item 2 |
 | §6.4 (nuevo) | Estado del arte NIR-GAN en teledetección | Justificación de item 2 |
@@ -173,7 +196,7 @@ Reducción importante respecto a la versión inicial del plan (era 9.5–11.5 d�
 
 | Sección | Contenido | Origen |
 |---|---|---|
-| §8.5 | Ablación super-res nativo / bicúbico / DSen2 | Item 3 |
+| §8.5 | Ablación super-res nativo / bicúbico / CARN-Evoland (+ opcional LDSR-S2) con métrica downstream task-driven | Item 3 |
 | §8.6 | Comparación intra-sitio: playa arenosa vs acantilados de loess en Necochea | Item 1 |
 | §8.7 | Validación inter-sensor SPOT-5 ↔ S2 con bandas parcialmente compatibles + serie histórica 2002-2015 | Item 2 |
 | §6.4 (nuevo) | Estado del arte en armonización inter-sensor (Padró 2017, Roy 2016) | Justificación item 2 |

@@ -322,9 +322,13 @@ def _stage_tide(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
 def _stage_changes(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
     log.info("── stage: changes ──")
     tide_enabled = cfg.tide.get("enable", False)
+    sr_enabled   = cfg.superresolution.get("enabled", False)
     if tide_enabled:
         sl_dir = base_dir / "data" / "processed" / "shorelines_corrected"
         log.info("tide correction enabled — reading from %s", sl_dir)
+    elif sr_enabled:
+        sl_dir = base_dir / "data" / "processed" / "shorelines_sr"
+        log.info("superresolution enabled — reading from %s", sl_dir)
     else:
         sl_dir = base_dir / "data" / "processed" / "shorelines"
     out_dir   = base_dir / "data" / "results"
