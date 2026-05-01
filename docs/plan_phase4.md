@@ -130,7 +130,34 @@ Las dos series no son directamente comparables aunque ambas estén en TOA, porqu
 
 ---
 
-## 3. Ablación de super-resolución — cierre Phase 3 (1 día)
+## 0. AWEInsh — paridad y análisis de sesgo — **CERRADO** ✓
+
+**Estado:** completado. Resultados en `data/qa/aweinsh_bias.md`, integrados en tesis §8.2.
+
+**Hallazgos:**
+- Paridad operativa AWEInsh: 79/95 vs NDWI = **83 %** (suficiente para análisis estadístico).
+- Sesgo medio AWEInsh − NDWI ≈ **−10 m** (línea desplazada hacia el mar).
+- **Sistemático**, no zona-dependiente: Kruskal-Wallis H=1.657 p=0.437; correlación con distancia r=−0.015 p=0.902.
+- AWEInsh es corregible con offset fijo; **no** funciona como proxy de pluma turbia diferencial.
+- Aporte empírico al *shoreline indicator problem* (vacío 1 §3.5).
+
+**Script reproducible:** `scripts/aweinsh_bias_analysis.py` (carga comparison_per_transect.csv + transects.geojson, calcula stats por zona + Kruskal-Wallis + correlación distancia, genera figuras boxplot y scatter).
+
+---
+
+## 3. Ablación de super-resolución — **CERRADA** ✓
+
+**Estado:** completada. Resultados consolidados en `data/qa/sr_ablation_unified.md`, integrados en tesis §8.5.
+
+**Hallazgos:** patrón monótono nativo (RMSE 1,78) → bicúbico ×2 (1,85) → CARN ×2 (1,89) → DSen2Net ×4 (1,90) → bicúbico ×4 (1,91). Resultado nulo sobre cinco condiciones; 10 m + sub-píxel satura precisión decadal. Hallazgo colateral: la "menor std intra-zona" del bicúbico ×4 es artefacto de suavizado, no precisión.
+
+**Desviación documentada respecto al plan:** se entrenó CARN localmente desde cero (Wald protocol) en lugar de usar CARN-Evoland preentrenado. Justificación operacional + decisión de mantener metodología consistente con DSen2Net (que tampoco se pudo cargar preentrenado por incompatibilidad estructural). Mencionado en §7.4 y §8.5 como limitación reconocida.
+
+**Línea de continuidad post-defensa:** verificación con CARN-Evoland preentrenado y/o LDSR-S2 (Donike 2025) para discriminar si el techo de precisión observado se debe al dataset de entrenamiento local o es intrínseco al problema. La consistencia entre dos arquitecturas locales sugiere lo segundo, pero queda formalmente abierto.
+
+---
+
+## 3.bis (legacy — texto original del plan, mantenido como histórico)
 
 Item heredado de Phase 3 v2. Lo movemos acá porque desbloquea figuras de §8.5 que hoy están vacías.
 

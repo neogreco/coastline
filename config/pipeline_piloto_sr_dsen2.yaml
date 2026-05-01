@@ -14,8 +14,8 @@ aoi:
   output_crs: EPSG:32721
 
 period:
-  start: "2010-01-01"
-  end:   "2019-01-01"
+  start: "2015-01-01"
+  end:   "2026-01-01"
 
 sensors:
   sentinel2:

@@ -98,7 +98,28 @@ def load_model(
             return _BicubicModel(scale)
         return _DSen2Wrapper(net, scale)
 
+    if name == "carn":
+        from .carn import load_carn, apply_carn
+
+        class _CARNWrapper:
+            def __init__(self, net, apply_fn) -> None:
+                self._net = net
+                self._apply = apply_fn
+
+            def __call__(self, array: np.ndarray) -> np.ndarray:
+                return self._apply(self._net, array)
+
+        net = load_carn(
+            Path(weights_path) if weights_path else None,
+            in_channels=in_channels,
+            scale=scale,
+        )
+        if net is None:
+            log.warning("CARN unavailable — falling back to bicubic (scale=%d).", scale)
+            return _BicubicModel(scale)
+        return _CARNWrapper(net, apply_carn)
+
     raise ValueError(
         f"Unknown super-resolution model: '{name}'. "
-        "Valid options: none, identity, bicubic, dsen2."
+        "Valid options: none, identity, bicubic, dsen2, carn."
     )

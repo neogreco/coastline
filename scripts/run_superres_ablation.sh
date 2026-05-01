@@ -50,9 +50,9 @@ echo "Run A done → changes_native.csv"
 echo ""
 echo "--- Run B: SR bicubic 2.5 m ---"
 rm -rf "$BASE/data/processed/superres" "$BASE/data/processed/shorelines_sr"
-python -m src.run --config config/pipeline_piloto.yaml --stage superres
-python -m src.run --config config/pipeline_piloto.yaml --stage shoreline
-python -m src.run --config config/pipeline_piloto.yaml --stage changes
+python -m src.run --config config/pipeline_piloto_sr_bicubic.yaml --stage superres
+python -m src.run --config config/pipeline_piloto_sr_bicubic.yaml --stage shoreline
+python -m src.run --config config/pipeline_piloto_sr_bicubic.yaml --stage changes
 cp "$BASE/data/results/changes.csv" "$ABLATION_DIR/changes_bicubic.csv"
 echo "Run B done → changes_bicubic.csv"
 

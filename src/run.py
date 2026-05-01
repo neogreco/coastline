@@ -119,9 +119,10 @@ def _stage_download(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
 
 def _stage_preprocess(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
     log.info("── stage: preprocess ──")
-    raw_dir  = base_dir / "data" / "raw"
-    qa_dir   = base_dir / "data" / "qa"
-    out_dir  = base_dir / "data" / "processed" / "preprocessed"
+    data_dir = base_dir / cfg.output_dir
+    raw_dir  = data_dir / "raw"
+    qa_dir   = data_dir / "qa"
+    out_dir  = data_dir / "processed" / "preprocessed"
     site     = _site_name(cfg)
 
     total_valid = total_rejected = 0
@@ -179,8 +180,9 @@ def _stage_superres(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
         log.info("superresolution disabled in config — nothing to do.")
         return
 
-    pre_dir = base_dir / "data" / "processed" / "preprocessed"
-    out_dir = base_dir / "data" / "processed" / "superres"
+    data_dir = base_dir / cfg.output_dir
+    pre_dir = data_dir / "processed" / "preprocessed"
+    out_dir = data_dir / "processed" / "superres"
     model   = sr_cfg.get("model", "bicubic")
     factor  = int(sr_cfg.get("factor", 4))
 
@@ -202,14 +204,15 @@ def _stage_superres(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
 
 def _stage_shoreline(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
     log.info("── stage: shoreline ──")
+    data_dir   = base_dir / cfg.output_dir
     sr_enabled = cfg.superresolution.get("enabled", False)
     if sr_enabled:
-        pre_dir = base_dir / "data" / "processed" / "superres"
-        out_dir = base_dir / "data" / "processed" / "shorelines_sr"
+        pre_dir = data_dir / "processed" / "superres"
+        out_dir = data_dir / "processed" / "shorelines_sr"
         log.info("superresolution enabled — reading from %s, writing to %s", pre_dir, out_dir)
     else:
-        pre_dir = base_dir / "data" / "processed" / "preprocessed"
-        out_dir = base_dir / "data" / "processed" / "shorelines"
+        pre_dir = data_dir / "processed" / "preprocessed"
+        out_dir = data_dir / "processed" / "shorelines"
     indices  = cfg.indices.get("compute", [cfg.indices.get("primary", "mndwi")])
 
     ms_files = sorted(pre_dir.glob("*_ms.tif"))
@@ -264,8 +267,9 @@ def _stage_tide(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
         log.info("tide correction disabled in config — nothing to do.")
         return
 
-    sl_dir  = base_dir / "data" / "processed" / "shorelines"
-    out_dir = base_dir / "data" / "processed" / "shorelines_corrected"
+    data_dir = base_dir / cfg.output_dir
+    sl_dir  = data_dir / "processed" / "shorelines"
+    out_dir = data_dir / "processed" / "shorelines_corrected"
     indices = cfg.indices.get("compute", [cfg.indices.get("primary", "mndwi")])
 
     geojsons = sorted(sl_dir.glob("*.geojson"))
@@ -321,17 +325,18 @@ def _stage_tide(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
 
 def _stage_changes(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
     log.info("── stage: changes ──")
+    data_dir     = base_dir / cfg.output_dir
     tide_enabled = cfg.tide.get("enable", False)
     sr_enabled   = cfg.superresolution.get("enabled", False)
     if tide_enabled:
-        sl_dir = base_dir / "data" / "processed" / "shorelines_corrected"
+        sl_dir = data_dir / "processed" / "shorelines_corrected"
         log.info("tide correction enabled — reading from %s", sl_dir)
     elif sr_enabled:
-        sl_dir = base_dir / "data" / "processed" / "shorelines_sr"
+        sl_dir = data_dir / "processed" / "shorelines_sr"
         log.info("superresolution enabled — reading from %s", sl_dir)
     else:
-        sl_dir = base_dir / "data" / "processed" / "shorelines"
-    out_dir   = base_dir / "data" / "results"
+        sl_dir = data_dir / "processed" / "shorelines"
+    out_dir   = data_dir / "results"
     index     = cfg.indices.get("primary", "mndwi")
 
     geojsons  = sorted(sl_dir.glob(f"*_{index}.geojson"))
@@ -377,10 +382,11 @@ def _stage_changes(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
 
 def _stage_compare(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
     log.info("── stage: compare ──")
+    data_dir   = base_dir / cfg.output_dir
     sr_enabled = cfg.superresolution.get("enabled", False)
-    sl_dir = base_dir / "data" / "processed" / ("shorelines_sr" if sr_enabled else "shorelines")
-    transects_path = base_dir / "data" / "results" / "transects.geojson"
-    out_dir      = base_dir / "data" / "results"
+    sl_dir = data_dir / "processed" / ("shorelines_sr" if sr_enabled else "shorelines")
+    transects_path = data_dir / "results" / "transects.geojson"
+    out_dir      = data_dir / "results"
     indices      = cfg.indices.get("compute", [cfg.indices.get("primary", "mndwi")])
 
     if len(indices) < 2:
@@ -416,8 +422,9 @@ def _stage_compare(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
 
 def _stage_validate(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
     log.info("── stage: validate ──")
-    changes_path = base_dir / "data" / "results" / "changes.csv"
-    qa_dir       = base_dir / "data" / "qa"
+    data_dir     = base_dir / cfg.output_dir
+    changes_path = data_dir / "results" / "changes.csv"
+    qa_dir       = data_dir / "qa"
 
     if not changes_path.exists():
         log.warning("changes.csv not found at %s — run changes first.", changes_path)
