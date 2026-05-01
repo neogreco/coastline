@@ -10,7 +10,10 @@
 gee_project: "coastline-466410"   # replace with your Google Cloud project ID
 
 download:
-  force_redownload: true    # re-downloading to include B12 (SWIR2) for AWEInsh
+  force_redownload: true     # re-downloading to include B12 (SWIR2) for AWEInsh
+  aoi_cloud_filter: true     # filter by cloud fraction OVER THE AOI, not the whole S2 tile
+                             # (CoastSat's built-in filter uses tile-level CLOUDY_PIXEL_PERCENTAGE,
+                             # which can pass scenes with 100% clouds on a small AOI)
 
 aoi:
   geojson: data/aoi/necochea_coast.geojson

@@ -130,6 +130,21 @@ Las dos series no son directamente comparables aunque ambas estén en TOA, porqu
 
 ---
 
+## 1. Cliff validation — Barranca de los Lobos — **CERRADO** ✓
+
+**Estado:** completado. Resultados en `data/cliffs/qa/cliff_analysis.md`, integrados en tesis §8.6.
+
+**Hallazgos:**
+- 160 transectos sobre la barranca, 89 robustos (n_obs ≥ 5).
+- Mediana EPR = **−1.52 m/año** (signo correcto, erosivo).
+- RMSE vs Isla 2018 (−0.45 m/año) = 7.97 m/año — magnitud 3-4× superior por ventana corta + eventos episódicos.
+- AWEInsh dominante (37 líneas vs MNDWI 31 vs NDWI 28) → **hipótesis de Feyisa 2014 validada empíricamente** sobre cliff coast.
+- Pipeline transferible entre tipos morfológicos sin modificación.
+
+**Script reproducible:** `scripts/cliff_analysis.py` (carga changes.csv del cliff + sand, filtro robustez n_obs ≥ 5, validación contra Isla 2018, boxplot comparativo, scatter EPR a lo largo de la baseline).
+
+---
+
 ## 0. AWEInsh — paridad y análisis de sesgo — **CERRADO** ✓
 
 **Estado:** completado. Resultados en `data/qa/aweinsh_bias.md`, integrados en tesis §8.2.

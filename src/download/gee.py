@@ -174,9 +174,14 @@ def download(cfg: PipelineConfig, base_dir: Path, dry_run: bool = False) -> dict
     aoi_cloud_filter = cfg.raw.get("download", {}).get("aoi_cloud_filter", False)
     bad_dates: set[str] = set()
     if aoi_cloud_filter:
-        max_cloud_pct = max(
+        # Use the STRICTEST threshold across configured sensors (conservative).
+        # A scene rejected at the lowest threshold would also be rejected at
+        # any laxer one, so this avoids letting cloudy scenes through when
+        # multiple sensors with different cloud limits coexist.
+        max_cloud_pct = min(
             (s.max_cloud_pct for s in cfg.sensors.values()), default=20
         )
+        log.info("AOI cloud filter enabled — strictest threshold = %.0f%%", max_cloud_pct)
         bad_dates = _get_aoi_bad_dates(
             inputs["polygon"][0], cfg.period.start, cfg.period.end, max_cloud_pct
         )
