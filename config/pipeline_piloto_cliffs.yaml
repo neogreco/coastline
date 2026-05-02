@@ -1,0 +1,82 @@
+# Cliff coast validation — Barranca de los Lobos (Buenos Aires province).
+# Methodological comparison: sandy beach (Necochea) vs loess cliff coast (~7 km section).
+#
+# Hypothesis: AWEInsh outperforms NDWI/MNDWI under persistent topographic shadow
+# cast by the cliff face year-round in the southern hemisphere.
+#
+# Detection target: cliff TOE (water/cliff base interface), not cliff top.
+# This is a methodological decision — spectral indices detect water, so they detect
+# where waves reach the base, not the upper retreat edge.
+#
+# Baseline: data/aoi/baseline_cliff.geojson (digitized W→E, EPSG:32721, ~8 km)
+
+gee_project: "coastline-466410"
+output_dir: data/cliffs
+
+download:
+  force_redownload: false
+  aoi_cloud_filter: true   # filters by cloud fraction over the AOI, not the whole S2 tile
+
+aoi:
+  geojson: data/aoi/barranca_los_lobos.geojson
+  working_crs: EPSG:32721
+  output_crs: EPSG:32721
+
+period:
+  start: "2020-08-01"
+  end:   "2024-12-31"
+
+sensors:
+  sentinel2:
+    collection: COPERNICUS/S2_SR_HARMONIZED
+    resolution_m: 10
+    sampling: monthly
+    max_cloud_pct: 5
+
+preprocess:
+  cloud_mask: true
+  coregistration: true
+  pansharpening_L8_L9: false
+  inter_sensor_harmonization: false
+
+superresolution:
+  enabled: false   # native 10 m — phase 4 ablation showed SR adds no downstream improvement
+
+indices:
+  compute:
+    - ndwi       # (G - NIR) / (G + NIR)
+    - mndwi      # (G - SWIR1) / (G + SWIR1)
+    - aweinsh    # 4*(G-SWIR1) - 0.25*NIR - 2.75*SWIR2
+  primary: aweinsh   # hypothesis: best performer under topographic shadow
+
+extraction:
+  thresholding: otsu
+  subpixel: true
+  smoothing_m: 20
+  min_length_m: 500
+  reference_shoreline: data/aoi/baseline_cliff.geojson
+  max_dist_from_ref_m: 150
+
+transects:
+  baseline: data/aoi/baseline_cliff.geojson
+  spacing_m: 50
+  length_m: 500
+  seaward_side: right   # right = south for W→E baseline (ocean faces SE at this site)
+  groups:
+    - name: cliff_section
+      range_km: [0.0, 8.0]   # ~8 km baseline digitized
+
+tide:
+  enable: false
+  # Tidal correction is negligible at cliff toe: no intertidal beach zone to project onto.
+  # If enabled, use fes2014 — the Quequén SHN CSV is ~200 km away and not representative.
+
+changes:
+  metrics: [NSM, EPR]
+  epr_reference: "2023-01-01"
+
+validation:
+  bibliographic_references:
+    - "Isla et al. 2018"
+    - "Schnack et al. 2010"
+  metrics: [RMSE, mean_distance]

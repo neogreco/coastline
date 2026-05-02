@@ -10,7 +10,10 @@
 gee_project: "coastline-466410"   # replace with your Google Cloud project ID
 
 download:
-  force_redownload: true    # re-downloading to include B12 (SWIR2) for AWEInsh
+  force_redownload: true     # re-downloading to include B12 (SWIR2) for AWEInsh
+  aoi_cloud_filter: true     # filter by cloud fraction OVER THE AOI, not the whole S2 tile
+                             # (CoastSat's built-in filter uses tile-level CLOUDY_PIXEL_PERCENTAGE,
+                             # which can pass scenes with 100% clouds on a small AOI)
 
 aoi:
   geojson: data/aoi/necochea_coast.geojson
@@ -18,8 +21,8 @@ aoi:
   output_crs: EPSG:32721
 
 period:
-  start: "2010-01-01"
-  end:   "2019-01-01"
+  start: "2015-01-01"
+  end:   "2026-01-01"
 
 sensors:
   sentinel2:
@@ -68,7 +71,7 @@ transects:
       range_km: [2.0, 4.2]
 
 tide:
-  enable: false                          # set true to apply tidal correction
+  enable: true                           # SHN QUEQ 2022-2024 scraped + harmonic retrodict 2016-2018
   source: shn_csv                        # "shn_csv" | "fes2014"
   csv_path: data/external/tides_quequen.csv
   beach_slope: 0.025                     # dimensionless (1:40 sandy beach)
