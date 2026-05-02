@@ -130,6 +130,19 @@ Las dos series no son directamente comparables aunque ambas estén en TOA, porqu
 
 ---
 
+## 2. SPOT-5 cross-sensor — **DIFERIDO A TRABAJO FUTURO** (§9.3)
+
+**Decisión:** movido a `§9.3` como línea de continuidad post-defensa. Razones:
+
+- Phase 4 ya tiene 3/4 items cerrados con resultados defendibles (AWEInsh, super-res, cliff).
+- SPOT-5 1A requiere ortorectificación con DEM + harmonization SPOT↔S2 (4.5 días, alto riesgo).
+- La armonización inter-sensor para series multi-decadales con sensores comerciales es el tipo de problema cuyo estudio robusto excede una tesis de maestría.
+- La aplicación a ESA TPM Pléiades sigue válida en Phase 5 como vía paralela.
+
+La escena SPOT-5 manualmente descargada queda preservada en `data/external/spot5/` para futura ejecución del análisis post-defensa.
+
+---
+
 ## 1. Cliff validation — Barranca de los Lobos — **CERRADO** ✓
 
 **Estado:** completado. Resultados en `data/cliffs/qa/cliff_analysis.md`, integrados en tesis §8.6.
