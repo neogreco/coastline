@@ -73,7 +73,12 @@ def validate(
                 source, result["RMSE"], result["mean_distance"],
             )
         except ValueError as exc:
-            log.warning("Skipping reference '%s': %s", source, exc)
+            # Two distinct cases handled with different log levels:
+            #   - Reference exists but no zone overlap (e.g. cliff reference on
+            #     sand AOI): expected, INFO level.
+            #   - Unknown reference key: configuration mismatch, WARNING level.
+            level = log.info if "No common zones" in str(exc) else log.warning
+            level("Skipping reference '%s': %s", source, exc)
 
     if results and output_dir is not None:
         generate_report(results, Path(output_dir) / "validation.md")

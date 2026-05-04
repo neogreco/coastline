@@ -76,19 +76,27 @@ def prepare_scene(
 
     if preprocess_cfg.get("coregistration", False):
         if reference_path is not None:
-            with rasterio.open(reference_path) as src:
-                ref_data = src.read()
-            row_shift, col_shift = estimate_shift(data, ref_data)
-            shift_px = float(np.hypot(row_shift, col_shift))
-            max_val = float(np.iinfo(data.dtype).max)
-            data = np.clip(
-                apply_shift(data, row_shift, col_shift), 0, max_val
-            ).astype(data.dtype)
-            coregistered = True
-            log.info(
-                "Coregistration %s: shift=(%.2f px, %.2f px)  |Δ|=%.2f px",
-                img_path.name, row_shift, col_shift, shift_px,
-            )
+            try:
+                with rasterio.open(reference_path) as src:
+                    ref_data = src.read()
+                row_shift, col_shift = estimate_shift(data, ref_data)
+                shift_px = float(np.hypot(row_shift, col_shift))
+                max_val = float(np.iinfo(data.dtype).max)
+                data = np.clip(
+                    apply_shift(data, row_shift, col_shift), 0, max_val
+                ).astype(data.dtype)
+                coregistered = True
+                log.info(
+                    "Coregistration %s: shift=(%.2f px, %.2f px)  |Δ|=%.2f px",
+                    img_path.name, row_shift, col_shift, shift_px,
+                )
+            except Exception as e:                                       # noqa: BLE001
+                # One bad scene must not abort the whole stage; log and
+                # continue uncoregistered. Sub-pixel extraction still works.
+                log.warning(
+                    "Coregistration failed for %s (%s: %s) — proceeding uncoregistered",
+                    img_path.name, e.__class__.__name__, e,
+                )
         else:
             log.warning(
                 "coregistration=true but no reference_path given for %s — skipping",
@@ -137,8 +145,16 @@ def prepare_scene(
     # ── 5. Harmonization ──────────────────────────────────────────────────────
     harmonized = False
     if preprocess_cfg.get("inter_sensor_harmonization", False):
-        data = harmonize(data, source_sensor, target_sensor)
-        harmonized = True
+        try:
+            data = harmonize(data, source_sensor, target_sensor)
+            harmonized = True
+        except ValueError as e:
+            # Roy 2016 only covers L8/L9 ↔ S2; L5/L7 → S2 has no widely
+            # validated coefficients. Skip rather than abort the stage.
+            log.warning(
+                "Harmonization skipped for %s (%s) — using native reflectance",
+                img_path.name, e,
+            )
 
     # ── 6. Initial water mask (NDWI > 0 ↔ green > nir) ──────────────────────
     green = data[_BAND_GREEN].astype(np.int32)

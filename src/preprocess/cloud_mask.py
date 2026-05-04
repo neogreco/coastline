@@ -52,10 +52,37 @@ def spectral_mask_array(data: np.ndarray) -> np.ndarray:
 
 
 def cc_from_mask(mask_path: Path) -> float:
-    """Fraction of pixels flagged by QA60 [0–100]."""
+    """Fraction of pixels flagged as cloud or cloud shadow [0–100].
+
+    Auto-detects the mask format because CoastSat is inconsistent across
+    sensors and processing batches:
+
+    * **Binary mask** (most S2, some Landsat): 0 = clear, > 0 = cloud bit set.
+      Decision rule: pct(>0) used directly.
+    * **Raw QA_PIXEL bitmask** (Landsat C2, frequent in older batches): every
+      pixel encodes multiple bits including "fill" or "water"; clear pixels
+      are NOT zero. We extract bits 1=dilated cloud, 2=cirrus, 3=cloud, 4=shadow.
+      Detection heuristic: > 90 % of pixels are non-zero AND mean value > 256
+      (a binary mask cannot exceed 1 on average).
+    """
     with rasterio.open(mask_path) as src:
         mask = src.read(1)
-    return float((mask > 0).sum() / mask.size * 100) if mask.size else float("nan")
+    if mask.size == 0:
+        return float("nan")
+
+    nonzero_pct = (mask > 0).sum() / mask.size
+    is_raw_bitmask = nonzero_pct > 0.90 and float(mask.mean()) > 256.0
+
+    if is_raw_bitmask:
+        cloud = (
+            ((mask >> 1) & 1)
+            | ((mask >> 2) & 1)
+            | ((mask >> 3) & 1)
+            | ((mask >> 4) & 1)
+        )
+        return float(cloud.sum() / mask.size * 100)
+
+    return float((mask > 0).sum() / mask.size * 100)
 
 
 def cc_spectral(ms_path: Path) -> float:
@@ -132,6 +159,7 @@ def filter_scenes(
 
         records.append({
             "date": date,
+            "sensor": sensor,
             "ms_path": str(ms_path),
             "cc_mask": round(cc_m, 2),
             "cc_spectral": round(cc_s, 2),
@@ -145,8 +173,26 @@ def filter_scenes(
     if qa_dir is not None:
         qa_dir.mkdir(parents=True, exist_ok=True)
         out_csv = qa_dir / "valid_scenes.csv"
+        # Append per-sensor records into a single multi-sensor CSV.
+        # Each call rewrites only the rows for `sensor`, preserving previously
+        # written rows for other sensors so the file ends as a complete audit
+        # of every sensor that ran during the stage.
+        if out_csv.exists():
+            try:
+                old = pd.read_csv(out_csv)
+                if "sensor" in old.columns:
+                    old = old[old["sensor"] != sensor]
+                else:
+                    old = old.iloc[0:0]            # legacy file: drop, no sensor col
+                df = pd.concat([old, df], ignore_index=True).sort_values(
+                    ["sensor", "date"]
+                ).reset_index(drop=True)
+            except Exception as e:                                       # noqa: BLE001
+                log.warning("Could not merge with existing %s (%s) — overwriting",
+                            out_csv.name, e)
         df.to_csv(out_csv, index=False)
-        log.info("Report saved to %s", out_csv)
+        log.info("Report saved to %s (sensor=%s, %d rows total)",
+                 out_csv, sensor, len(df))
 
     valid    = [Path(r["ms_path"]) for r in records if r["status"] == "valid"]
     rejected = [Path(r["ms_path"]) for r in records if r["status"] == "rejected"]

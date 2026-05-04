@@ -137,6 +137,25 @@ PRs concretos al repo de CoastSat (https://github.com/kvos/CoastSat). Hacer **po
 - Tamaño: chico-medio.
 - Probabilidad: alta.
 
+**PR 5 — Auto-detección de formato de máscara Landsat C2 (chico, alto valor)**
+- Justificación: descubierto durante esta tesis al escalar a multi-sensor — CoastSat genera dos formatos de máscara para Landsat C2 según el batch de procesamiento (binaria 0/1 vs. raw QA_PIXEL bitmask). El segundo formato hace que cualquier filtro `cc_from_mask > 0` rechace el 100 % de las escenas, con alta tasa de pérdida silenciosa (en nuestro caso, 63 de 86 escenas L5 perdidas antes del fix).
+- Cambio: heurística de auto-detección en el computo de cobertura nubosa: si > 90 % de píxeles ≠ 0 y la media > 256, decodificar bits 1-4 (dilated cloud / cirrus / cloud / cloud shadow) en lugar de tratar como binario. Implementación de referencia disponible en `src/preprocess/cloud_mask.py::cc_from_mask` del repositorio.
+- Tamaño: chico (~30 líneas + tests).
+- Probabilidad: alta — bug operacional con respaldo de uso real.
+
+**PR 6 — Coregistration robusta a shapes heterogéneas (chico-medio)**
+- Justificación: cuando el AOI está cerca del borde de dos paths Landsat (e.g. paths 224087 y 225087 sobre Necochea), las escenas tienen tamaño espacial diferente y `phase_cross_correlation` aborta con `ValueError: images must be same shape`. Sin manejo robusto, el stage entero se interrumpe.
+- Cambio: cropear ambas escenas al área común antes de la correlación; si la intersección es < 50×50 px, devolver shift (0, 0) con warning en lugar de excepción. Implementación en `src/preprocess/coregister.py::estimate_shift`.
+- Tamaño: chico (~20 líneas).
+- Probabilidad: alta — corrección defensiva sin cambio de comportamiento para casos normales.
+
+**PR 7 — Adaptador per-sensor de escala radiométrica y layout de bandas (medio, alto valor)**
+- Justificación: Landsat Collection 2 Level-2 viene en float32 con valores 0-1 (reflectancia directa), mientras Sentinel-2 SR Harmonized viene en uint16 escalado por 10 000. Cualquier umbral espectral (detección de nubes, índices) calibrado para Sentinel-2 marca el 100 % de los píxeles Landsat. Adicionalmente, la banda 4 del `ms.tif` significa cosas distintas según el sensor (s2cloudless en S2, SWIR1 en Landsat). El pipeline de la presente tesis es Sentinel-2-first y no opera correctamente sobre Landsat sin este adaptador.
+- Cambio: módulo `band_layout` que (a) detecta sensor desde el nombre del archivo, (b) normaliza a una escala común antes de aplicar umbrales, (c) expone una API unificada para acceder bandas por nombre semántico (`green`, `nir`, `swir1`, `swir2`) en lugar de por índice numérico.
+- Tamaño: medio (uno-dos días, ~150 líneas + tests).
+- Probabilidad: media — cambio estructural, requiere discusión previa con el mantenedor sobre la API.
+- Beneficio: habilita series multi-decadales con coherencia metodológica entre sensores.
+
 ### Cómo aparecer como contributor
 
 Cualquier PR mergeado te suma como contributor en la página del repo (avatar + commits visibles). Para citar formalmente:

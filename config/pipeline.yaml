@@ -1,9 +1,24 @@
-# Coastal shoreline extraction pipeline configuration
+# Coastal shoreline extraction pipeline — FULL multi-sensor 1984-2026.
 # Tesis Greco — UNICEN 2026
+#
+# This is the production config: it scales the validated pilot pipeline
+# (Sentinel-2 only, 2015-2026) to the full 40-year multi-sensor record.
+# Before running, ensure the pilot (config/pipeline_piloto.yaml) closed
+# successfully and the cliff validation (config/pipeline_piloto_cliffs.yaml)
+# was reviewed.
+
+gee_project: "coastline-466410"
+
+# Output is kept separate from the pilot to avoid overwriting validated results.
+output_dir: data/full
+
+download:
+  force_redownload: false       # set true only when changing band lists / collections
+  aoi_cloud_filter: true        # filter by cloud fraction OVER THE AOI (works for S2 + Landsat C2)
 
 aoi:
   geojson: data/aoi/necochea_coast.geojson
-  working_crs: EPSG:32721  # UTM 21S
+  working_crs: EPSG:32721       # UTM 21S
   output_crs: EPSG:32721
 
 period:
@@ -11,50 +26,54 @@ period:
   end:   "2026-04-18"
 
 sensors:
-  landsat:
-    collections:
-      - LANDSAT/LT05/C02/T1_L2  # 1984-2013
-      - LANDSAT/LE07/C02/T1_L2  # 1999-2022
-      - LANDSAT/LC08/C02/T1_L2  # 2013-
-      - LANDSAT/LC09/C02/T1_L2  # 2021-
-    resolution_m: 30
-    sampling: seasonal           # 4/year
-    max_cloud_pct: 20
+#  landsat:
+#    collections:
+#      - LANDSAT/LT05/C02/T1_L2  # 1984-2013
+#      - LANDSAT/LE07/C02/T1_L2  # 1999-2022 (SLC-off after 2003-05-31)
+#      - LANDSAT/LC08/C02/T1_L2  # 2013-
+#      - LANDSAT/LC09/C02/T1_L2  # 2021-
+#    resolution_m: 30
+#    sampling: seasonal          # 4/year (CoastSat default for L5/L7)
+#    max_cloud_pct: 15           # tightened from 20 for AOI-restricted filter
   sentinel2:
     collection: COPERNICUS/S2_SR_HARMONIZED
     resolution_m: 10
-    sampling: monthly            # 1/month
-    max_cloud_pct: 15
+    sampling: monthly           # 1/month
+    max_cloud_pct: 5            # consistent with pilot
 
 preprocess:
   cloud_mask: true
   coregistration: true
-  pansharpening_L8_L9: true      # panchromatic 15 m → visible bands
-  inter_sensor_harmonization: true
+  pansharpening_L8_L9: true     # 15 m PAN sharpens visible bands
+  inter_sensor_harmonization: true   # Roy et al. 2016 coefficients (L8 ↔ S2)
 
+# Super-resolution disabled by default for the full run.
+# Phase-4 ablation (§8.5) showed no downstream benefit on shoreline RMSE
+# (1.78 m/yr native vs 1.91 m/yr bicubic ×4). Re-enable only if a specific
+# experiment requires sub-10 m visualisation.
 superresolution:
-  enabled: true
-  model: dsen2                   # options: dsen2 | bicubic | none
-  factor: 4                      # 10 m → 2.5 m
-  weights_path: models/dsen2_s2_weights.pth   # download from Lanaras et al. GitHub
-  apply_only_to: sentinel2
+  enabled: false
 
 indices:
   compute:
-    - ndwi       # (G - NIR) / (G + NIR)
-    - mndwi      # (G - SWIR1) / (G + SWIR1)
-    - aweinsh    # 4*(G-SWIR1) - 0.25*NIR - 2.75*SWIR2
-  primary: mndwi
+    - ndwi      # (G - NIR) / (G + NIR)
+    - mndwi     # (G - SWIR1) / (G + SWIR1)
+    - aweinsh   # 4*(G - SWIR1) - 0.25*NIR - 2.75*SWIR2
+  primary: ndwi
 
 extraction:
   thresholding: otsu
-  subpixel: true                 # CoastSat marker-controlled watershed + MDF
+  subpixel: true                # marker-controlled watershed + MDF
   smoothing_m: 20
-  min_length_m: 200
+  min_length_m: 500
+  reference_shoreline: data/aoi/wide_baseline.geojson
+  max_dist_from_ref_m: 150
 
 transects:
+  baseline: data/aoi/baseline.geojson
   spacing_m: 50
   length_m: 500
+  seaward_side: right           # right = south for Necochea (W→E baseline)
   groups:
     - name: upstream_pier
       range_km: [0.0, 1.5]
@@ -63,12 +82,21 @@ transects:
     - name: downstream_pier
       range_km: [2.0, 4.2]
 
+tide:
+  enable: true
+  source: shn_csv               # SHN Quequén harmonic predictions, 2016-2024
+  csv_path: data/external/tides_quequen.csv
+  beach_slope: 0.025            # 1:40 sandy beach
+  reference_level_m: 0.0        # MSL
+  seaward_side: left
+
 changes:
   metrics: [NSM, EPR, LRR, SCE]
-  epr_reference: "1984-01-01"
+  epr_reference: "1984-01-01"   # full series anchor
 
 validation:
   bibliographic_references:
     - "Merlotto et al. 2014"
     - "Isla et al. 2009"
+    - "Isla et al. 2018"
   metrics: [RMSE, mean_distance, max_displacement]

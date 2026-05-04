@@ -39,11 +39,30 @@ logging.basicConfig(
 
 # ── sensor / site helpers ─────────────────────────────────────────────────────
 
-_SENSOR_CODES = {"sentinel2": "S2", "landsat8": "L8", "landsat9": "L9"}
+_SENSOR_CODES = {
+    "sentinel2": ["S2"],
+    "landsat":   ["L5", "L7", "L8", "L9"],   # bundled in pipeline.yaml
+    "landsat5":  ["L5"],
+    "landsat7":  ["L7"],
+    "landsat8":  ["L8"],
+    "landsat9":  ["L9"],
+}
+
+
+def _sensor_codes(name: str) -> list[str]:
+    """Return the on-disk sensor code(s) for a YAML sensor name.
+
+    The YAML key 'landsat' bundles L5/L7/L8/L9 into a single config block;
+    this helper expands it back to the individual subdirectories CoastSat
+    writes during download.
+    """
+    return list(_SENSOR_CODES.get(name, [name.upper()]))
 
 
 def _sensor_code(name: str) -> str:
-    return _SENSOR_CODES.get(name, name.upper())
+    """Back-compat: first code only. Prefer _sensor_codes() in new code."""
+    codes = _sensor_codes(name)
+    return codes[0] if codes else name.upper()
 
 
 def _site_name(cfg: PipelineConfig) -> str:
@@ -128,36 +147,35 @@ def _stage_preprocess(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> Non
     total_valid = total_rejected = 0
 
     for sensor_name, sensor_cfg in cfg.sensors.items():
-        code   = _sensor_code(sensor_name)
-        max_cc = float(sensor_cfg.max_cloud_pct)
+        for code in _sensor_codes(sensor_name):
+            max_cc = float(sensor_cfg.max_cloud_pct)
 
-        log.info("cloud filter: %s/%s  threshold=%.0f%%", site, code, max_cc)
-        valid, rejected = filter_scenes(
-            raw_dir=raw_dir, site=site, sensor=code,
-            max_cc=max_cc, qa_dir=qa_dir,
-        )
-        total_valid    += len(valid)
-        total_rejected += len(rejected)
-        log.info("%d valid, %d rejected", len(valid), len(rejected))
+            log.info("cloud filter: %s/%s  threshold=%.0f%%", site, code, max_cc)
+            valid, rejected = filter_scenes(
+                raw_dir=raw_dir, site=site, sensor=code,
+                max_cc=max_cc, qa_dir=qa_dir,
+            )
+            total_valid    += len(valid)
+            total_rejected += len(rejected)
+            log.info("[%s] %d valid, %d rejected", code, len(valid), len(rejected))
 
-        if sensor_cfg.sampling == "monthly":
-            qa_csv = qa_dir / "valid_scenes.csv"
-            valid  = select_best_per_month(valid, qa_csv)
-            total_valid = len(valid)
+            if sensor_cfg.sampling == "monthly":
+                qa_csv = qa_dir / "valid_scenes.csv"
+                valid  = select_best_per_month(valid, qa_csv)
 
-        if dry_run or not valid:
-            continue
-
-        # Use chronologically first scene as coregistration reference
-        valid_sorted   = sorted(valid)
-        reference_path = valid_sorted[0] if cfg.preprocess.get("coregistration") else None
-
-        for ms_path in valid_sorted:
-            stem = ms_path.stem.replace("_ms", "")
-            out_ms = out_dir / f"{stem}_ms.tif"
-            if out_ms.exists():
-                log.info("skip %s (already preprocessed)", stem)
+            if dry_run or not valid:
                 continue
+
+            # Use chronologically first scene as coregistration reference
+            valid_sorted   = sorted(valid)
+            reference_path = valid_sorted[0] if cfg.preprocess.get("coregistration") else None
+
+            for ms_path in valid_sorted:
+                stem = ms_path.stem.replace("_ms", "")
+                out_ms = out_dir / f"{stem}_ms.tif"
+                if out_ms.exists():
+                    log.info("skip %s (already preprocessed)", stem)
+                    continue
 
             log.info("prepare_scene: %s", stem)
             scene = prepare_scene(

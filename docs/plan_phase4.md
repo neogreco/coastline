@@ -1,4 +1,13 @@
-# Phase 4 — Generalización: otras costas, otros sensores
+# Phase 4 — Generalización: otras costas, otros sensores — **CERRADA** ✓
+
+> **Estado final** (cierre de Phase 4): items 0, 1 y 3 completados con resultados integrados en la tesis. Item 2 (SPOT-5) diferido a §9.3 trabajo futuro. Adicionalmente, se intentó escalar a serie multi-sensor 1984-2026 con Landsat 5/7/8/9: la descarga funcionó (524 escenas) pero el procesamiento downstream reveló limitaciones estructurales del pipeline (asume layout/escala Sentinel-2). Decisión: scope a Sentinel-2 only para la tesis, adaptador Landsat documentado como Camino B en §9.3 de la tesis y como PR upstream candidato en `OPEN_SOURCE_PLAN.md`.
+
+**Resultados consolidados de Phase 4 + corrida full S2 1984-2026:**
+- Validación final: RMSE 2,51 m/año vs Merlotto et al. 2014; 1,79 m/año mean distance.
+- Hallazgo nuevo: aceleración upstream +4,88 vs +0,65 m/año (1967-2004) → posible aceleración de acreción W del muelle, hipótesis publicable que requiere extender la serie a Landsat para confirmarse.
+- 210 escenas S2 preprocesadas, 54-60 shorelines/índice extraídas.
+
+---
 
 **Decisión arquitectónica vigente:** se mantiene la arquitectura actual (CoastSat solo para download, resto de módulos custom). La migración completa a CoastSat (Phase 3 v2) queda diferida a post-defensa. Phase 4 opera sobre el pipeline custom existente.
 

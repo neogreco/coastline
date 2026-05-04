@@ -9,6 +9,9 @@ venv/
 # Datos crudos pesados
 data/cliffs/
 data/raw/
+data/full/raw/
+data/full/processed/
+data/full/preprocessed/
 data/interim/
 data/processed/
 !data/raw/.gitkeep
