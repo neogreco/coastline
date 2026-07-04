@@ -26,15 +26,15 @@ period:
   end:   "2026-04-18"
 
 sensors:
-#  landsat:
-#    collections:
-#      - LANDSAT/LT05/C02/T1_L2  # 1984-2013
-#      - LANDSAT/LE07/C02/T1_L2  # 1999-2022 (SLC-off after 2003-05-31)
-#      - LANDSAT/LC08/C02/T1_L2  # 2013-
-#      - LANDSAT/LC09/C02/T1_L2  # 2021-
-#    resolution_m: 30
-#    sampling: seasonal          # 4/year (CoastSat default for L5/L7)
-#    max_cloud_pct: 15           # tightened from 20 for AOI-restricted filter
+  landsat:
+    collections:
+      - LANDSAT/LT05/C02/T1_L2  # 1984-2013
+      - LANDSAT/LE07/C02/T1_L2  # 1999-2022 (SLC-off after 2003-05-31)
+      - LANDSAT/LC08/C02/T1_L2  # 2013-
+      - LANDSAT/LC09/C02/T1_L2  # 2021-
+    resolution_m: 30
+    sampling: seasonal          # 4/year (CoastSat default for L5/L7)
+    max_cloud_pct: 15           # tightened from 20 for AOI-restricted filter
   sentinel2:
     collection: COPERNICUS/S2_SR_HARMONIZED
     resolution_m: 10
@@ -59,11 +59,13 @@ indices:
     - ndwi      # (G - NIR) / (G + NIR)
     - mndwi     # (G - SWIR1) / (G + SWIR1)
     - aweinsh   # 4*(G - SWIR1) - 0.25*NIR - 2.75*SWIR2
-  primary: ndwi
+  primary: mndwi   # changed from ndwi: MNDWI rinde 4× más shorelines sobre Landsat
+                   # (18 vs 5 con NDWI), extiende cobertura efectiva a 2007-2026.
+                   # NDWI queda como sensitivity check secundario sobre S2.
 
 extraction:
   thresholding: otsu
-  subpixel: true                # marker-controlled watershed + MDF
+  subpixel: true                # marching squares + linear interpolation (skimage)
   smoothing_m: 20
   min_length_m: 500
   reference_shoreline: data/aoi/wide_baseline.geojson

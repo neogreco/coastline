@@ -2,7 +2,11 @@
 
 skimage.measure.find_contours already performs sub-pixel linear interpolation
 along each edge of the marching-squares grid, giving contour coordinates with
-sub-pixel precision (Pardo-Pascual et al. style MDF approach).
+sub-pixel precision. This is a marching-squares / linear-interpolation
+approach, NOT the Pardo-Pascual et al. (2012) MDF (marginal distribution
+function over Canny edges) method — no code in this project implements MDF.
+Pardo-Pascual is cited in the thesis as conceptual prior art for sub-pixel
+shoreline extraction, not as the implemented algorithm.
 """
 from __future__ import annotations
 

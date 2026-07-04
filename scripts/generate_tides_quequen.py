@@ -225,10 +225,14 @@ def main() -> None:
     print("\n[3/4] Fitting harmonic constituents...")
     amp, pha = fit_constituents(hourly_fit)
 
-    # 4. Predict full period (2016-2024)
-    print("\n[4/4] Generating hourly predictions 2016-2024...")
-    full_start = datetime(2016, 1, 1)
-    full_end   = datetime(2024, 12, 31, 23)
+    # 4. Predict full period — must cover the entire multi-sensor series
+    # (2007-2026, including the 1989 L5 test scene). Harmonic constituents
+    # are periodic, so extrapolating outside the 2022-2024 fit window is
+    # standard tidal-prediction practice (unlike np.interp clamping — see
+    # docs/plan_code_review_fixes.md P0-1). Extend if the thesis period changes.
+    print("\n[4/4] Generating hourly predictions 2007-2026...")
+    full_start = datetime(2007, 1, 1)
+    full_end   = datetime(2026, 12, 31, 23)
     df_out = predict_hourly(amp, pha, full_start, full_end, msl_offset)
     print(f"  Records generated: {len(df_out)}")
 

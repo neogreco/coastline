@@ -14,7 +14,7 @@ Este proyecto **extiende** [CoastSat](https://github.com/kvos/CoastSat) (Vos et 
 
 1. **Máscara de nubes refinada**: combina QA60 (CoastSat) con heurística espectral propia.
 2. **Coregistración sub-píxel**: phase cross-correlation (scikit-image) sobre banda NIR.
-3. **Armonización radiométrica**: coeficientes Roy et al. 2016 para L8/L9 ↔ S2.
+3. **Armonización radiométrica**: `src/preprocess/harmonize.py` convierte reflectancia L8/L9 ↔ S2 reutilizando los coeficientes lineales por banda de Roy et al. (2016, Tabla 2) — un paper que caracteriza la continuidad espectral L7↔L8, no L8↔S2. Se reutilizan como aproximación estándar (igual que hace CoastSat/Vos et al.) porque OLI-2 (L9) ≈ OLI (L8) espectralmente y no hay coeficientes L8↔S2 igual de validados; L5/L7 → S2 no tiene coeficientes soportados y la armonización se omite para esos pares (ver `harmonize()`).
 4. **Super-resolución**: DSen2 (CNN residual, Lanaras 2018) o bicúbica — 10 m → 2.5 m.
 5. **Corrección mareal**: normalización a NMM con tabla SHN o modelo FES2014.
 6. **Comparación de índices**: NDWI vs MNDWI vs AWEInsh sobre la misma serie.

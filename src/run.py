@@ -69,6 +69,31 @@ def _site_name(cfg: PipelineConfig) -> str:
     return Path(cfg.aoi.geojson).stem.replace("_coast", "")
 
 
+def _sensor_code_from_stem(stem: str) -> str | None:
+    """Extracts the on-disk sensor code (L5|L7|L8|L9|S2) from a CoastSat stem.
+
+    Stems follow 'YYYY-MM-DD-HH-MM-SS_{SENSOR}_{tile}_{site}', e.g.
+    '2013-04-13-13-41-27_L8_224087_necochea' → 'L8'.
+    """
+    parts = stem.split("_")
+    return parts[1] if len(parts) > 1 else None
+
+
+def _resolution_for_sensor(cfg: PipelineConfig, code: str | None) -> float | None:
+    """Returns the configured resolution_m for an on-disk sensor code.
+
+    Reverse-lookup of _sensor_codes(): finds which cfg.sensors[*] block
+    declares this code and returns its resolution_m. Returns None if the
+    code can't be matched (caller should fall back with a warning).
+    """
+    if code is None:
+        return None
+    for sensor_name, sensor_cfg in cfg.sensors.items():
+        if code in _sensor_codes(sensor_name):
+            return float(sensor_cfg.resolution_m)
+    return None
+
+
 # ── disk I/O helpers ──────────────────────────────────────────────────────────
 
 def _save_scene(scene: dict, out_dir: Path, stem: str) -> None:
@@ -177,14 +202,14 @@ def _stage_preprocess(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> Non
                     log.info("skip %s (already preprocessed)", stem)
                     continue
 
-            log.info("prepare_scene: %s", stem)
-            scene = prepare_scene(
-                ms_path, cfg,
-                reference_path=reference_path if ms_path != reference_path else None,
-                source_sensor=code,
-                target_sensor="S2",
-            )
-            _save_scene(scene, out_dir, stem)
+                log.info("prepare_scene: %s", stem)
+                scene = prepare_scene(
+                    ms_path, cfg,
+                    reference_path=reference_path if ms_path != reference_path else None,
+                    source_sensor=code,
+                    target_sensor="S2",
+                )
+                _save_scene(scene, out_dir, stem)
 
     log.info("preprocess done: %d valid, %d rejected", total_valid, total_rejected)
 
@@ -244,6 +269,14 @@ def _stage_shoreline(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None
         stem  = ms_path.stem.replace("_ms", "")
         scene = None                                  # load once, reuse for all indices
 
+        sensor_code = _sensor_code_from_stem(stem)
+        resolution_m = _resolution_for_sensor(cfg, sensor_code)
+        if resolution_m is None:
+            log.warning(
+                "%s: could not resolve sensor code from stem — extract_shoreline "
+                "will fall back to the first cfg.sensors entry (see P2-2)", stem,
+            )
+
         for index in indices:
             out_path = out_dir / f"{stem}_{index}.geojson"
             if out_path.exists():
@@ -258,7 +291,7 @@ def _stage_shoreline(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None
                 log.debug("%s — %d bands loaded", ms_path.name, scene["array"].shape[0])
 
             try:
-                gdf = extract_shoreline(scene, index, cfg)
+                gdf = extract_shoreline(scene, index, cfg, resolution_m=resolution_m)
             except Exception as exc:
                 log.warning("%s [%s]: extraction failed — %s", stem, index, exc)
                 continue

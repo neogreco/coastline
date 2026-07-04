@@ -37,9 +37,27 @@ class SHNCsvModel(TideModel):
         df = df.sort_values("datetime").reset_index(drop=True)
         self._times = df["datetime"].values.astype("datetime64[ns]").astype(np.int64)
         self._heights = df["height_m"].to_numpy(dtype=float)
-        log.info("SHNCsvModel: loaded %d tide records from %s", len(df), csv_path)
+        self._min_time = df["datetime"].iloc[0]
+        self._max_time = df["datetime"].iloc[-1]
+        log.info(
+            "SHNCsvModel: loaded %d tide records from %s (coverage %s → %s)",
+            len(df), csv_path, self._min_time, self._max_time,
+        )
 
     def get_height(self, timestamp: datetime, lat: float = 0.0, lon: float = 0.0) -> float:
+        ts = pd.Timestamp(timestamp)
+        if ts < self._min_time or ts > self._max_time:
+            # np.interp clamps out-of-range queries to the nearest edge value
+            # instead of extrapolating. That silently produces a constant,
+            # degenerate tide correction for any scene outside CSV coverage
+            # (see docs/plan_code_review_fixes.md P0-1) — warn loudly so it's
+            # visible per-scene rather than discovered later in aggregate stats.
+            log.warning(
+                "SHNCsvModel: timestamp %s is outside tide CSV coverage "
+                "[%s, %s] — height will be CLAMPED to the nearest edge value, "
+                "not interpolated. Extend the CSV to cover this date.",
+                ts, self._min_time, self._max_time,
+            )
         t_ns = np.datetime64(timestamp, "ns").astype(np.int64)
         return float(np.interp(t_ns, self._times, self._heights))
 

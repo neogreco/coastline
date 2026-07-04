@@ -17,10 +17,13 @@ import rasterio
 
 log = logging.getLogger(__name__)
 
-# Empirical thresholds for S2_SR_HARMONIZED (uint16, TOA ×10000)
-# See docs/hallazgo_qa60_cloud_masking.md for physical justification
-_RED_MIN: int = 1800
-_NIR_MIN: int = 1200
+# Empirical cloud thresholds in reflectance [0, 1].
+# See docs/hallazgo_qa60_cloud_masking.md for physical justification.
+# Equivalent to the former uint16 values (1800 / 10000 = 0.18, 1200 / 10000 = 0.12)
+# but expressed in a sensor-agnostic scale so both S2 (×10000) and Landsat ([0,1])
+# can be handled by normalizing first.
+_RED_REFL_MIN: float = 0.18
+_NIR_REFL_MIN: float = 0.12
 _BLUE_GREEN_RATIO: float = 0.85
 
 # Band order in CoastSat raw ms.tif: 0=Blue, 1=Green, 2=Red, 3=NIR, 4=s2cloudless
@@ -32,43 +35,55 @@ _BAND_NIR = 3
 
 
 def spectral_mask_array(data: np.ndarray) -> np.ndarray:
-    """Returns per-pixel boolean cloud mask from a (bands, H, W) uint16 array.
+    """Returns per-pixel boolean cloud mask from a (bands, H, W) uint16 ×10000 array.
 
-    True = cloud. Same heuristic as cc_spectral but returns the full 2-D mask
-    instead of a scalar fraction.
+    Input must already be in the pipeline's canonical uint16 ×10000 format
+    (i.e. after normalize_to_uint16 is applied in prepare_scene).
+    True = cloud.
     """
-    blue  = data[_BAND_BLUE].astype(np.float32)
-    green = data[_BAND_GREEN].astype(np.float32)
-    red   = data[_BAND_RED].astype(np.float32)
-    nir   = data[_BAND_NIR].astype(np.float32)
+    scale = 10_000.0
+    blue  = data[_BAND_BLUE].astype(np.float32)  / scale
+    green = data[_BAND_GREEN].astype(np.float32) / scale
+    red   = data[_BAND_RED].astype(np.float32)   / scale
+    nir   = data[_BAND_NIR].astype(np.float32)   / scale
 
     valid = (red > 0) & (nir > 0)
     return (
         valid
-        & (red  > _RED_MIN)
-        & (nir  > _NIR_MIN)
+        & (red  > _RED_REFL_MIN)
+        & (nir  > _NIR_REFL_MIN)
         & (blue >= green * _BLUE_GREEN_RATIO)
     )
 
 
-def cc_from_mask(mask_path: Path) -> float:
-    """Fraction of pixels flagged as cloud or cloud shadow [0–100].
+def decode_cloud_mask(mask: np.ndarray) -> np.ndarray:
+    """Decodes a raw CoastSat mask.tif band into a per-pixel boolean cloud mask.
 
     Auto-detects the mask format because CoastSat is inconsistent across
     sensors and processing batches:
 
     * **Binary mask** (most S2, some Landsat): 0 = clear, > 0 = cloud bit set.
-      Decision rule: pct(>0) used directly.
+      Decision rule: value > 0 → cloud.
     * **Raw QA_PIXEL bitmask** (Landsat C2, frequent in older batches): every
       pixel encodes multiple bits including "fill" or "water"; clear pixels
-      are NOT zero. We extract bits 1=dilated cloud, 2=cirrus, 3=cloud, 4=shadow.
+      are NOT zero, so a naive ``mask > 0`` marks ~100% of the scene as cloud.
+      We extract bits 1=dilated cloud, 2=cirrus, 3=cloud, 4=shadow instead.
       Detection heuristic: > 90 % of pixels are non-zero AND mean value > 256
       (a binary mask cannot exceed 1 on average).
+
+    This is the single source of truth for mask decoding — used both by
+    ``cc_from_mask`` (QA reporting) and ``prepare_scene`` (the actual
+    per-pixel mask consumed by shoreline extraction), so the two never
+    disagree about what counts as "cloudy".
+
+    Args:
+        mask: raw mask band, shape (H, W).
+
+    Returns:
+        Boolean array (H, W); True = cloud or cloud shadow.
     """
-    with rasterio.open(mask_path) as src:
-        mask = src.read(1)
     if mask.size == 0:
-        return float("nan")
+        return np.zeros(mask.shape, dtype=bool)
 
     nonzero_pct = (mask > 0).sum() / mask.size
     is_raw_bitmask = nonzero_pct > 0.90 and float(mask.mean()) > 256.0
@@ -80,9 +95,23 @@ def cc_from_mask(mask_path: Path) -> float:
             | ((mask >> 3) & 1)
             | ((mask >> 4) & 1)
         )
-        return float(cloud.sum() / mask.size * 100)
+        return cloud.astype(bool)
 
-    return float((mask > 0).sum() / mask.size * 100)
+    return mask > 0
+
+
+def cc_from_mask(mask_path: Path) -> float:
+    """Fraction of pixels flagged as cloud or cloud shadow [0–100].
+
+    See ``decode_cloud_mask`` for the format auto-detection logic.
+    """
+    with rasterio.open(mask_path) as src:
+        mask = src.read(1)
+    if mask.size == 0:
+        return float("nan")
+
+    cloud = decode_cloud_mask(mask)
+    return float(cloud.sum() / mask.size * 100)
 
 
 def cc_spectral(ms_path: Path) -> float:
@@ -90,14 +119,27 @@ def cc_spectral(ms_path: Path) -> float:
 
     Distinguishes clouds from coastal water using the fact that NIR is very low
     over water even when turbid, while clouds have high NIR.
+    Works on both S2 (uint16 ×10000) and Landsat (float32 [0,1]) raw ms.tif files.
     """
-    with rasterio.open(ms_path) as src:
-        data = src.read()
+    from src.preprocess.sensor_adapter import detect_sensor, get_spec
+    try:
+        spec = get_spec(detect_sensor(ms_path))
+        scale = spec.reflectance_scale
+        nodata = spec.nodata
+    except (ValueError, KeyError):
+        scale = 10_000.0   # fallback: assume S2
+        nodata = None
 
-    blue  = data[_BAND_BLUE].astype(np.float32)
-    green = data[_BAND_GREEN].astype(np.float32)
-    red   = data[_BAND_RED].astype(np.float32)
-    nir   = data[_BAND_NIR].astype(np.float32)
+    with rasterio.open(ms_path) as src:
+        data = src.read().astype(np.float32)
+
+    if nodata is not None:
+        data = np.where(np.isfinite(data), data, 0.0)
+
+    blue  = data[_BAND_BLUE]  / scale
+    green = data[_BAND_GREEN] / scale
+    red   = data[_BAND_RED]   / scale
+    nir   = data[_BAND_NIR]   / scale
 
     valid = (red > 0) & (nir > 0)
     n_valid = valid.sum()
@@ -106,8 +148,8 @@ def cc_spectral(ms_path: Path) -> float:
 
     cloud = (
         valid
-        & (red   > _RED_MIN)
-        & (nir   > _NIR_MIN)
+        & (red   > _RED_REFL_MIN)
+        & (nir   > _NIR_REFL_MIN)
         & (blue  >= green * _BLUE_GREEN_RATIO)
     )
     return float(cloud.sum() / n_valid * 100)

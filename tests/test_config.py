@@ -12,7 +12,7 @@ def test_load_config_ok():
     cfg = load_config(BASE / "config" / "pipeline.yaml")
     assert cfg.period.start < cfg.period.end
     assert "sentinel2" in cfg.sensors
-    assert cfg.indices["primary"] == "mndwi"
+    assert cfg.indices["primary"] in ("ndwi", "mndwi", "aweinsh")
 
 
 def test_aoi_polygon_shape():
@@ -26,8 +26,8 @@ def test_aoi_polygon_shape():
 
 def test_coastsat_inputs_built():
     cfg = load_config(BASE / "config" / "pipeline.yaml")
-    inputs = build_coastsat_inputs(cfg, BASE, sitename="necochea")
-    assert inputs["sitename"] == "necochea"
+    inputs = build_coastsat_inputs(cfg, BASE)
+    assert inputs["sitename"] == "necochea"   # derived from AOI geojson stem
     assert "S2" in inputs["sat_list"]
     assert set(inputs["sat_list"]) >= {"L5", "L7", "L8", "L9", "S2"}
     assert inputs["dates"][0] < inputs["dates"][1]

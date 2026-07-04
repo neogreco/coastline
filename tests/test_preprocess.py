@@ -7,7 +7,7 @@ from rasterio.io import MemoryFile
 from rasterio.transform import from_bounds
 
 from src.preprocess import prepare_scene
-from src.preprocess.cloud_mask import cc_from_mask, cc_spectral, filter_scenes
+from src.preprocess.cloud_mask import cc_from_mask, cc_spectral, decode_cloud_mask, filter_scenes
 from src.preprocess.coregister import apply_shift, estimate_shift
 from src.preprocess.harmonize import harmonize
 
@@ -96,6 +96,43 @@ def test_cc_from_mask_clear(tmp_path):
     mask = tmp_path / "scene_mask.tif"
     mask.write_bytes(_mask_tif(np.zeros((_SIZE, _SIZE), dtype=np.uint8)))
     assert cc_from_mask(mask) == pytest.approx(0.0, abs=0.1)
+
+
+# ── decode_cloud_mask ────────────────────────────────────────────────────────
+
+def test_decode_cloud_mask_binary_clear():
+    """Binary QA60-style mask: 0 → not cloud."""
+    mask = np.zeros((_SIZE, _SIZE), dtype=np.uint16)
+    decoded = decode_cloud_mask(mask)
+    assert not decoded.any()
+
+
+def test_decode_cloud_mask_binary_cloudy():
+    """Binary QA60-style mask: nonzero → cloud."""
+    mask = np.ones((_SIZE, _SIZE), dtype=np.uint16)
+    decoded = decode_cloud_mask(mask)
+    assert decoded.all()
+
+
+def test_decode_cloud_mask_raw_qa_pixel_clear_land():
+    """Landsat C2 QA_PIXEL 'clear land' value (21824) must NOT be cloud.
+
+    Regression test for P1-7: a naive `.astype(bool)` on this raw bitmask
+    value (nonzero) previously flagged 100% of every raw-QA_PIXEL scene as
+    cloudy, silently zeroing out shoreline extraction for entire Landsat
+    batches (all of L8/L9 in this project, tile 224087).
+    """
+    mask = np.full((_SIZE, _SIZE), 21824, dtype=np.uint16)
+    decoded = decode_cloud_mask(mask)
+    assert not decoded.any(), "clear-land QA_PIXEL value misclassified as cloud"
+
+
+def test_decode_cloud_mask_raw_qa_pixel_cloud_bit():
+    """QA_PIXEL value with the 'cloud' bit (bit 3, value 8) set → cloud."""
+    # Base clear-land value (21824) plus the cloud bit (bit 3 = 8).
+    mask = np.full((_SIZE, _SIZE), 21824 | 8, dtype=np.uint16)
+    decoded = decode_cloud_mask(mask)
+    assert decoded.all()
 
 
 # ── filter_scenes ─────────────────────────────────────────────────────────────
@@ -255,6 +292,25 @@ def test_prepare_scene_water_mask(tmp_path):
 
     assert result["initial_water_mask"].all(), "all water pixels must be flagged"
     assert not result["cloud_mask"].any(), "clear water scene must have no clouds"
+
+
+def test_prepare_scene_raw_qa_pixel_mask_not_all_cloud(tmp_path):
+    """Regression for P1-7: a clear scene with a raw QA_PIXEL mask.tif must
+    NOT come out fully cloud-masked (which previously zeroed out every L8/L9
+    scene on WRS tile 224087 — see docs/plan_code_review_fixes.md).
+    """
+    data = np.zeros((_BANDS, _SIZE, _SIZE), dtype=np.uint16)
+    data[1] = 1500   # Green — water-like, but irrelevant to cloud detection here
+    data[3] = 500    # NIR
+    mask = np.full((_SIZE, _SIZE), 21824, dtype=np.uint16)  # QA_PIXEL clear land
+    ms_path = _make_scene_dir(tmp_path, "2013-04-13", data, mask)
+
+    cfg = _minimal_cfg(tmp_path)
+    result = prepare_scene(ms_path, cfg)
+
+    assert not result["cloud_mask"].any(), (
+        "raw QA_PIXEL clear-land mask must not be decoded as all-cloud"
+    )
 
 
 def test_prepare_scene_cloud_pixels_flagged(tmp_path):

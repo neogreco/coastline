@@ -3,11 +3,20 @@
 Values are mean EPR (m/yr) per zone from published studies.
 Positive = accretion, negative = erosion.
 
-Sources:
-  Merlotto et al. 2014 — "Erosion and accretion processes on the beaches of
-    Necochea and Quequén", J. Coastal Research 30(2):326-336.
-  Isla et al. 2009 — "Variabilidad de playas de la provincia de Buenos Aires",
-    Latin American Journal of Sedimentology and Basin Analysis 16(1).
+Sources (citations kept identical to the thesis bibliography — see
+docs/plan_code_review_fixes.md P1-8):
+  Merlotto, A., Bértola, G. R., Isla, F. I., Cortizo, L. C., & Piccolo, M. C.
+    (2014). "Short and medium-term coastal evolution of Necochea Municipality,
+    Buenos Aires province, Argentina." Environmental Earth Sciences,
+    71(3), 1213-1225. https://doi.org/10.1007/s12665-013-2525-6
+  Isla, F. I., Bértola, G. R., Merlotto, A., Ferrante, A., & Cortizo, L. C.
+    (2009). "Requerimientos y disponibilidad de arenas para la defensa de
+    las playas de Necochea y Lobería." Revista de la Asociación Geológica
+    Argentina, 65(3), 446-456.
+    NOTE (P0-2, pending Emi): this paper does not appear to tabulate EPR
+    rates per zone — the values below are a placeholder best-guess, not a
+    published number. Do not cite them as quantitative validation until
+    verified against the original paper (see _REFERENCES comment below).
   Isla et al. 2018 — "Erosional landforms of the cliffs of the southern Buenos
     Aires province", applies to cliff_section AOIs only (Barranca de los Lobos).
 """

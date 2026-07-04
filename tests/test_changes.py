@@ -279,6 +279,46 @@ def test_all_groups_populated_when_first_shoreline_is_short(tmp_path):
     assert "downstream" in groups_found, "downstream group missing — baseline was not extended past first shoreline"
 
 
+def test_calculate_changes_period_filter_drops_out_of_range_date(tmp_path):
+    """Dated shorelines outside cfg.period must be excluded before EPR is computed.
+
+    Regression for P1-6: a 1989 scene inside a series declared as 2022-2024
+    (or any period) must not silently widen the EPR window. With the filter,
+    only 2022→2023 dates remain, giving the same +5 m/yr as the 2-point case.
+    """
+    from src.changes import calculate_changes
+
+    cfg = _make_cfg(tmp_path, spacing_m=200, length_m=600, metrics=["NSM", "EPR"])
+    # cfg.period is 2022-01-01 → 2024-01-01 (see _make_cfg)
+
+    baseline_line = LineString([(0, 0), (1000, 0)])
+    baseline_gdf  = gpd.GeoDataFrame({"geometry": [baseline_line]}, crs="EPSG:32721")
+
+    dated = [
+        ("1989-03-17", gpd.GeoDataFrame(
+            {"geometry": [LineString([(-100, -500.0), (1100, -500.0)])]},  # wild outlier
+            crs="EPSG:32721",
+        )),
+        ("2022-01-01", gpd.GeoDataFrame(
+            {"geometry": [LineString([(-100, 0.0), (1100, 0.0)])]},
+            crs="EPSG:32721",
+        )),
+        ("2023-01-01", gpd.GeoDataFrame(
+            {"geometry": [LineString([(-100, 5.0), (1100, 5.0)])]},
+            crs="EPSG:32721",
+        )),
+    ]
+
+    metrics_df, _ = calculate_changes(dated, cfg, baseline=baseline_gdf)
+
+    valid = metrics_df.dropna(subset=["EPR"])
+    assert len(valid) > 0
+    assert (valid["EPR"] - 5.0).abs().max() < 0.5, (
+        "1989 outlier was not filtered out by cfg.period — EPR skewed by it"
+    )
+    assert (valid["n_obs"] == 2).all(), "expected exactly 2 in-period observations per transect"
+
+
 def test_manual_baseline_covers_all_groups(tmp_path):
     """When a manual 5 km baseline is passed, all configured groups receive transects.
 
