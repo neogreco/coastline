@@ -28,6 +28,7 @@ from src.tides import correct_shorelines
 from src.changes import calculate_changes
 from src.comparison import compare_indices
 from src.validation import validate
+from src.forecast import run_forecast
 
 log = logging.getLogger(__name__)
 
@@ -495,9 +496,30 @@ def _stage_validate(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
         )
 
 
+# ── stage: forecast ───────────────────────────────────────────────────────────
+
+def _stage_forecast(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
+    log.info("── stage: forecast ──")
+    if not cfg.forecast.get("enable", False):
+        log.info("forecast disabled in config (forecast.enable) — skipping.")
+        return
+
+    data_dir = base_dir / cfg.output_dir
+
+    if dry_run:
+        log.info(
+            "dry-run: would fit per-zone OLS trends from %s and project to %s",
+            data_dir / "qa" / "erosion_timeseries.csv",
+            cfg.forecast.get("target_year", "2050"),
+        )
+        return
+
+    run_forecast(cfg, data_dir)
+
+
 # ── main ──────────────────────────────────────────────────────────────────────
 
-_STAGES = ["download", "preprocess", "superres", "shoreline", "tide", "changes", "compare", "validate"]
+_STAGES = ["download", "preprocess", "superres", "shoreline", "tide", "changes", "compare", "validate", "forecast"]
 
 
 def parse_args() -> argparse.Namespace:
@@ -549,6 +571,9 @@ def main() -> int:
 
     if run or args.stage == "validate":
         _stage_validate(cfg, base_dir, dry_run)
+
+    if run or args.stage == "forecast":
+        _stage_forecast(cfg, base_dir, dry_run)
 
     return 0
 

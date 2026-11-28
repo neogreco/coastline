@@ -102,3 +102,12 @@ validation:
     - "Isla et al. 2009"
     - "Isla et al. 2018"
   metrics: [RMSE, mean_distance, max_displacement]
+
+# §9.7 — per-zone OLS linear-trend forecast with 95% prediction interval.
+# Requires {output_dir}/qa/erosion_timeseries.csv (scripts/erosion_timeseries.py,
+# run after the changes stage). Outputs forecast_shoreline.csv + fig9_7_forecast.png
+# under {output_dir}/qa/.
+forecast:
+  enable: true
+  target_year: 2050             # standard coastal-planning horizon (~24 yr past series end)
+  recent_window_start: 2011     # sensitivity refit on the last ~15 years only

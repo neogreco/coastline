@@ -25,23 +25,39 @@ from __future__ import annotations
 # Zone names must match cfg.transects.groups[*].name
 #
 # Merlotto et al. 2014 (Environ Earth Sci 71:1213-1225) — Table 1, period 1967-2004:
-#   "West of the port" (Necochea, up-drift):   +0.65 m/yr  → upstream_pier
-#   "East of the port" (Quequén,  down-drift): -0.40 m/yr  → downstream_pier
-#   Prevailing littoral drift: SW-NE (≈ W→E along the local coast).
-#   Pier zone itself not separately reported; we use the mean of adjacent values.
+#
+# GEOGRAPHY (corrected 2026-08: see thesis section 6.5). The AOI lies ENTIRELY
+# east of the port, between ~1.7 and ~7.7 km from the breakwaters, i.e. wholly
+# DOWNDRIFT of the structure (prevailing littoral drift SW-NE). The zone keys
+# below are historical and do NOT mean up-/down-drift; they encode order of
+# proximity to the breakwaters and map to the thesis zones as:
+#     upstream_pier   -> "proximal"   ~1.7-2.5 km from the breakwaters
+#     pier            -> "intermedia" ~2.5-3.0 km
+#     downstream_pier -> "distal"     ~3.0-5.1 km
+#
+# Every zone must therefore be matched against a Quequen (east) sector. The
+# "West of the port" value (+0.65 m/yr, Necochea, updrift accretion) is NOT
+# comparable to any zone in this AOI and must not be used here.
+#
+# Merlotto et al. 2014, Table 1, period 1967-2004, east-of-port sectors:
+#   "East of the port"      -0.40 m/yr   (adjacent to the breakwaters)
+#   "Bahia de los Vientos"  -0.46 m/yr
+#   "Costa Bonita"          -0.50 m/yr   (~7.4 km — beyond the grouped zones)
+#   Quequen sector mean     -0.46 m/yr
 _REFERENCES: dict[str, dict[str, float]] = {
     "Merlotto et al. 2014": {
-        "upstream_pier":    +0.65,   # Table 1, "West of the port" 1967-2004
-        "pier":             +0.13,   # midpoint between adjacent zones (no direct value)
-        "downstream_pier":  -0.40,   # Table 1, "East of the port" 1967-2004
+        "upstream_pier":    -0.40,   # proximal   <- Table 1, "East of the port"
+        "pier":             -0.43,   # intermedia <- midpoint, East-of-port / Bahia de los Vientos
+        "downstream_pier":  -0.46,   # distal     <- Table 1, "Bahia de los Vientos"
     },
-    # Isla et al. 2009 — qualitative regional study, no per-zone EPR values are
-    # explicitly tabulated. Estimates kept here are the author's best-guess
-    # interpretation pending direct verification against the original paper.
-    "Isla et al. 2009": {
-        "upstream_pier":    +0.50,
-        "downstream_pier":  -0.50,
-    },
+    # Isla et al. 2009 - REMOVED as a quantitative reference (2026-08).
+    # Verification against the original paper confirmed it does NOT tabulate
+    # per-sector shoreline change rates: it is a study of sand requirements and
+    # availability for beach defence. The values previously kept here (+0.50 /
+    # -0.50 m/yr) were an author's best guess, never a published number, and
+    # were additionally mis-assigned geographically. The paper is now cited in
+    # the thesis only as qualitative support for the littoral-transport
+    # interruption mechanism. Do not reinstate without a tabulated source.
     # Cliff toe retreat for loess cliffs (Barranca de los Lobos, Mar del Plata
     # norte). Applies only to AOIs that include a cliff_section group; emits
     # no warning for sand-only AOIs (Necochea piloto), where it is silently skipped.

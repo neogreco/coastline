@@ -19,6 +19,7 @@ Auto-detects sensors present in filenames (S2, L5, L7, L8, L9) and reports
 counts per sensor in the figure caption. Works with any subset.
 """
 from __future__ import annotations
+import os
 import re
 from pathlib import Path
 import json
@@ -31,13 +32,19 @@ from shapely.geometry import LineString
 from shapely.ops import nearest_points
 
 ROOT = Path(__file__).resolve().parent.parent
-SL_DIR  = ROOT / "data" / "processed" / "shorelines"
-RES_DIR = ROOT / "data" / "results"
-OUT_FIG = ROOT / "data" / "qa" / "figuras"
-OUT_CSV = ROOT / "data" / "qa" / "erosion_timeseries.csv"
+# THESIS_DATA_ROOT lets you point at an alternate results tree (e.g.
+# "data/full" for the final multi-sensor 1986-2026 run) without touching
+# the pilot run under "data".
+DATA_ROOT = ROOT / os.environ.get("THESIS_DATA_ROOT", "data")
+SL_DIR  = (DATA_ROOT / "processed" / "shorelines_corrected"
+           if (DATA_ROOT / "processed" / "shorelines_corrected").exists()
+           else DATA_ROOT / "processed" / "shorelines")
+RES_DIR = DATA_ROOT / "results"
+OUT_FIG = DATA_ROOT / "qa" / "figuras"
+OUT_CSV = DATA_ROOT / "qa" / "erosion_timeseries.csv"
 OUT_FIG.mkdir(parents=True, exist_ok=True)
 
-INDEX_PRIMARY = "ndwi"     # use this index as canonical position
+INDEX_PRIMARY = os.environ.get("THESIS_INDEX_PRIMARY", "ndwi")  # canonical index for position
 ZONE_COLORS = {
     "upstream_pier":   "#2a5d8a",
     "pier":            "#d96b3e",

@@ -10,7 +10,8 @@ y qué requiere una acción tuya (red, criterio editorial, o correr el pipeline 
 |------|--------|------|
 | P0-1 Cobertura mareas | 🟡 Código listo, CSV pendiente | requiere red hacia hidro.gob.ar |
 | P0-2 Isla et al. 2009 | 🟡 Investigado, no concluyente | ver detalle abajo |
-| P0-3 Corrida final | 🔴 Pendiente | debe hacerse después de P0-1 real |
+| P0-3 Corrida final | ✅ **Ejecutada y verificada** | run 1986–2026 L5/7/8/9+S2, tesis actualizada (2026-07-04) |
+| P1-7 verificación | ✅ **Confirmado sobre datos reales** | L8: 38 válidas / 60 shorelines; L9: 13 / 25 (antes 0) |
 | P0-4 Texto §8.5 | ✅ Hecho | tesis + código + YAML |
 | P1-6 Filtro de período | ✅ Hecho | con test |
 | P1-7 L8/L9 sin shorelines | ✅ **Causa raíz encontrada y corregida** | bug real, no limitación de datos |
@@ -111,28 +112,32 @@ sacar a Isla 2009 del todo como referencia cuantitativa (opción B del plan orig
 
 ---
 
-## P0-3 — Corrida final
+## P0-3 — Corrida final ✅ EJECUTADA (2026-07-04)
 
-No ejecutada — por diseño, debe ser la **última** acción, después de:
-1. Regenerar el CSV de mareas (P0-1, arriba).
-2. Reprocesar el tile 224087 con el fix de P1-7 (borrar preprocessed de ese tile,
-   volver a correr `--stage preprocess` y `--stage shoreline`).
+Ejecutada por vos y verificada sobre `data/full/` (tag `thesis-final-run`).
 
-Cuando tengas eso, la corrida completa es:
+**Resultados confirmados de la re-corrida:**
+- **Escenas válidas: 312** — L5: 81, L7: 77, **L8: 38**, **L9: 13**, S2: 103.
+  L8/L9 ahora sí producen línea de costa (60 y 25 archivos de shoreline; antes 0).
+- **Serie efectiva 1986–2026** (40 años), cobertura real en todos los años.
+- **Cobertura por transecto**: 18–170 obs (mean 103), antes 52 de media / 84 máx.
+- **EPR menos ruidosa**: rango −2,15 a +0,62 (antes −5,99 a +4,88), 83/95 transectas erosivas.
+- **Validación** (`data/full/qa/validation.md`):
+  - vs Merlotto 2014: RMSE **1,08** m/año, mean_dist 0,88
+  - vs Isla 2009: RMSE **1,05** m/año, mean_dist 0,75
+  - EPR por zona: upstream −0,98 · pier −0,76 · downstream −0,52
 
-```bash
-python -m src.run --config config/pipeline.yaml --stage preprocess
-python -m src.run --config config/pipeline.yaml --stage shoreline
-python -m src.run --config config/pipeline.yaml --stage tide
-python -m src.run --config config/pipeline.yaml --stage changes
-python -m src.run --config config/pipeline.yaml --stage compare
-python -m src.run --config config/pipeline.yaml --stage validate
-git tag thesis-final-run
-```
+**Tesis actualizada** (`~/Documents/Tesis/tesis_corregida.md`): Resumen §1, §9.4
+(tabla por zona, RMSE, rango temporal, sensores, n_obs, EPR vs LRR), §10.2 y §10.3
+(Landsat-8/9 pasa de "trabajo futuro" a integrado; residual: AWEInsh S2-only por SWIR2,
+y coeficientes Roy L5/7↔S2).
 
-Con eso, actualizás Resumen/§9.3/§9.4/§10 de la tesis con los números reales
-(incluyendo, ahora sí, L8/L9 en la serie — el Resumen actual dice "Landsat-5/7 y
-Sentinel-2" nada más, dato que va a cambiar).
+**§9.3 (efecto marea): ✅ regenerado (2026-07-04)** con `scripts/tide_effect_full.py`
+sobre la serie completa. Δ EPR por zona ahora −0,48 / −0,27 / −0,14 m/año (vs −2,5 a −3,2
+en el piloto corto); RMSE vs Merlotto 0,76 (sin) → 1,08 (con). La contracción del Δ al pasar
+a 40 años **confirma** que el sesgo de adquisición en pleamar se promedia en la serie larga.
+Caveat honesto ya documentado en §9.3: el CSV SHN cubre 2007–2026, así que ~1/3 de escenas
+(pre-2007) no reciben corrección por escena — extender la retrodicción a 1986 queda pendiente.
 
 ---
 
