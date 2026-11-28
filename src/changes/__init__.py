@@ -54,6 +54,31 @@ def calculate_changes(
     if not dated_shorelines:
         raise ValueError("dated_shorelines is empty")
 
+    # ── 0. Period filter ──────────────────────────────────────────────────────
+    # Excludes any shoreline dated outside cfg.period (e.g. the 1989 L5 test
+    # scene when the declared series window is 2007-2026 — see
+    # docs/plan_code_review_fixes.md P1-6). ISO date strings ("YYYY-MM-DD")
+    # sort/compare lexicographically the same as chronologically.
+    period_start = getattr(cfg.period, "start", None)
+    period_end   = getattr(cfg.period, "end", None)
+    if period_start or period_end:
+        before = len(dated_shorelines)
+        dated_shorelines = [
+            (date_str, gdf) for date_str, gdf in dated_shorelines
+            if (not period_start or date_str >= period_start)
+            and (not period_end or date_str <= period_end)
+        ]
+        n_dropped = before - len(dated_shorelines)
+        if n_dropped:
+            log.warning(
+                "Period filter [%s, %s]: dropped %d/%d dated shorelines outside range",
+                period_start, period_end, n_dropped, before,
+            )
+        if not dated_shorelines:
+            raise ValueError(
+                f"All dated_shorelines fall outside cfg.period [{period_start}, {period_end}]"
+            )
+
     # ── 1. Baseline geometry ──────────────────────────────────────────────────
     if baseline is not None:
         crs = str(baseline.crs) if baseline.crs else cfg.aoi.working_crs

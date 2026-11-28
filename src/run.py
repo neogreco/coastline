@@ -28,6 +28,7 @@ from src.tides import correct_shorelines
 from src.changes import calculate_changes
 from src.comparison import compare_indices
 from src.validation import validate
+from src.forecast import run_forecast
 
 log = logging.getLogger(__name__)
 
@@ -39,15 +40,59 @@ logging.basicConfig(
 
 # ── sensor / site helpers ─────────────────────────────────────────────────────
 
-_SENSOR_CODES = {"sentinel2": "S2", "landsat8": "L8", "landsat9": "L9"}
+_SENSOR_CODES = {
+    "sentinel2": ["S2"],
+    "landsat":   ["L5", "L7", "L8", "L9"],   # bundled in pipeline.yaml
+    "landsat5":  ["L5"],
+    "landsat7":  ["L7"],
+    "landsat8":  ["L8"],
+    "landsat9":  ["L9"],
+}
+
+
+def _sensor_codes(name: str) -> list[str]:
+    """Return the on-disk sensor code(s) for a YAML sensor name.
+
+    The YAML key 'landsat' bundles L5/L7/L8/L9 into a single config block;
+    this helper expands it back to the individual subdirectories CoastSat
+    writes during download.
+    """
+    return list(_SENSOR_CODES.get(name, [name.upper()]))
 
 
 def _sensor_code(name: str) -> str:
-    return _SENSOR_CODES.get(name, name.upper())
+    """Back-compat: first code only. Prefer _sensor_codes() in new code."""
+    codes = _sensor_codes(name)
+    return codes[0] if codes else name.upper()
 
 
 def _site_name(cfg: PipelineConfig) -> str:
     return Path(cfg.aoi.geojson).stem.replace("_coast", "")
+
+
+def _sensor_code_from_stem(stem: str) -> str | None:
+    """Extracts the on-disk sensor code (L5|L7|L8|L9|S2) from a CoastSat stem.
+
+    Stems follow 'YYYY-MM-DD-HH-MM-SS_{SENSOR}_{tile}_{site}', e.g.
+    '2013-04-13-13-41-27_L8_224087_necochea' → 'L8'.
+    """
+    parts = stem.split("_")
+    return parts[1] if len(parts) > 1 else None
+
+
+def _resolution_for_sensor(cfg: PipelineConfig, code: str | None) -> float | None:
+    """Returns the configured resolution_m for an on-disk sensor code.
+
+    Reverse-lookup of _sensor_codes(): finds which cfg.sensors[*] block
+    declares this code and returns its resolution_m. Returns None if the
+    code can't be matched (caller should fall back with a warning).
+    """
+    if code is None:
+        return None
+    for sensor_name, sensor_cfg in cfg.sensors.items():
+        if code in _sensor_codes(sensor_name):
+            return float(sensor_cfg.resolution_m)
+    return None
 
 
 # ── disk I/O helpers ──────────────────────────────────────────────────────────
@@ -119,53 +164,53 @@ def _stage_download(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
 
 def _stage_preprocess(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
     log.info("── stage: preprocess ──")
-    raw_dir  = base_dir / "data" / "raw"
-    qa_dir   = base_dir / "data" / "qa"
-    out_dir  = base_dir / "data" / "processed" / "preprocessed"
+    data_dir = base_dir / cfg.output_dir
+    raw_dir  = data_dir / "raw"
+    qa_dir   = data_dir / "qa"
+    out_dir  = data_dir / "processed" / "preprocessed"
     site     = _site_name(cfg)
 
     total_valid = total_rejected = 0
 
     for sensor_name, sensor_cfg in cfg.sensors.items():
-        code   = _sensor_code(sensor_name)
-        max_cc = float(sensor_cfg.max_cloud_pct)
+        for code in _sensor_codes(sensor_name):
+            max_cc = float(sensor_cfg.max_cloud_pct)
 
-        log.info("cloud filter: %s/%s  threshold=%.0f%%", site, code, max_cc)
-        valid, rejected = filter_scenes(
-            raw_dir=raw_dir, site=site, sensor=code,
-            max_cc=max_cc, qa_dir=qa_dir,
-        )
-        total_valid    += len(valid)
-        total_rejected += len(rejected)
-        log.info("%d valid, %d rejected", len(valid), len(rejected))
+            log.info("cloud filter: %s/%s  threshold=%.0f%%", site, code, max_cc)
+            valid, rejected = filter_scenes(
+                raw_dir=raw_dir, site=site, sensor=code,
+                max_cc=max_cc, qa_dir=qa_dir,
+            )
+            total_valid    += len(valid)
+            total_rejected += len(rejected)
+            log.info("[%s] %d valid, %d rejected", code, len(valid), len(rejected))
 
-        if sensor_cfg.sampling == "monthly":
-            qa_csv = qa_dir / "valid_scenes.csv"
-            valid  = select_best_per_month(valid, qa_csv)
-            total_valid = len(valid)
+            if sensor_cfg.sampling == "monthly":
+                qa_csv = qa_dir / "valid_scenes.csv"
+                valid  = select_best_per_month(valid, qa_csv)
 
-        if dry_run or not valid:
-            continue
-
-        # Use chronologically first scene as coregistration reference
-        valid_sorted   = sorted(valid)
-        reference_path = valid_sorted[0] if cfg.preprocess.get("coregistration") else None
-
-        for ms_path in valid_sorted:
-            stem = ms_path.stem.replace("_ms", "")
-            out_ms = out_dir / f"{stem}_ms.tif"
-            if out_ms.exists():
-                log.info("skip %s (already preprocessed)", stem)
+            if dry_run or not valid:
                 continue
 
-            log.info("prepare_scene: %s", stem)
-            scene = prepare_scene(
-                ms_path, cfg,
-                reference_path=reference_path if ms_path != reference_path else None,
-                source_sensor=code,
-                target_sensor="S2",
-            )
-            _save_scene(scene, out_dir, stem)
+            # Use chronologically first scene as coregistration reference
+            valid_sorted   = sorted(valid)
+            reference_path = valid_sorted[0] if cfg.preprocess.get("coregistration") else None
+
+            for ms_path in valid_sorted:
+                stem = ms_path.stem.replace("_ms", "")
+                out_ms = out_dir / f"{stem}_ms.tif"
+                if out_ms.exists():
+                    log.info("skip %s (already preprocessed)", stem)
+                    continue
+
+                log.info("prepare_scene: %s", stem)
+                scene = prepare_scene(
+                    ms_path, cfg,
+                    reference_path=reference_path if ms_path != reference_path else None,
+                    source_sensor=code,
+                    target_sensor="S2",
+                )
+                _save_scene(scene, out_dir, stem)
 
     log.info("preprocess done: %d valid, %d rejected", total_valid, total_rejected)
 
@@ -179,8 +224,9 @@ def _stage_superres(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
         log.info("superresolution disabled in config — nothing to do.")
         return
 
-    pre_dir = base_dir / "data" / "processed" / "preprocessed"
-    out_dir = base_dir / "data" / "processed" / "superres"
+    data_dir = base_dir / cfg.output_dir
+    pre_dir = data_dir / "processed" / "preprocessed"
+    out_dir = data_dir / "processed" / "superres"
     model   = sr_cfg.get("model", "bicubic")
     factor  = int(sr_cfg.get("factor", 4))
 
@@ -202,14 +248,15 @@ def _stage_superres(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
 
 def _stage_shoreline(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
     log.info("── stage: shoreline ──")
+    data_dir   = base_dir / cfg.output_dir
     sr_enabled = cfg.superresolution.get("enabled", False)
     if sr_enabled:
-        pre_dir = base_dir / "data" / "processed" / "superres"
-        out_dir = base_dir / "data" / "processed" / "shorelines_sr"
+        pre_dir = data_dir / "processed" / "superres"
+        out_dir = data_dir / "processed" / "shorelines_sr"
         log.info("superresolution enabled — reading from %s, writing to %s", pre_dir, out_dir)
     else:
-        pre_dir = base_dir / "data" / "processed" / "preprocessed"
-        out_dir = base_dir / "data" / "processed" / "shorelines"
+        pre_dir = data_dir / "processed" / "preprocessed"
+        out_dir = data_dir / "processed" / "shorelines"
     indices  = cfg.indices.get("compute", [cfg.indices.get("primary", "mndwi")])
 
     ms_files = sorted(pre_dir.glob("*_ms.tif"))
@@ -222,6 +269,14 @@ def _stage_shoreline(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None
     for ms_path in ms_files:
         stem  = ms_path.stem.replace("_ms", "")
         scene = None                                  # load once, reuse for all indices
+
+        sensor_code = _sensor_code_from_stem(stem)
+        resolution_m = _resolution_for_sensor(cfg, sensor_code)
+        if resolution_m is None:
+            log.warning(
+                "%s: could not resolve sensor code from stem — extract_shoreline "
+                "will fall back to the first cfg.sensors entry (see P2-2)", stem,
+            )
 
         for index in indices:
             out_path = out_dir / f"{stem}_{index}.geojson"
@@ -237,7 +292,7 @@ def _stage_shoreline(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None
                 log.debug("%s — %d bands loaded", ms_path.name, scene["array"].shape[0])
 
             try:
-                gdf = extract_shoreline(scene, index, cfg)
+                gdf = extract_shoreline(scene, index, cfg, resolution_m=resolution_m)
             except Exception as exc:
                 log.warning("%s [%s]: extraction failed — %s", stem, index, exc)
                 continue
@@ -264,8 +319,9 @@ def _stage_tide(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
         log.info("tide correction disabled in config — nothing to do.")
         return
 
-    sl_dir  = base_dir / "data" / "processed" / "shorelines"
-    out_dir = base_dir / "data" / "processed" / "shorelines_corrected"
+    data_dir = base_dir / cfg.output_dir
+    sl_dir  = data_dir / "processed" / "shorelines"
+    out_dir = data_dir / "processed" / "shorelines_corrected"
     indices = cfg.indices.get("compute", [cfg.indices.get("primary", "mndwi")])
 
     geojsons = sorted(sl_dir.glob("*.geojson"))
@@ -321,13 +377,18 @@ def _stage_tide(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
 
 def _stage_changes(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
     log.info("── stage: changes ──")
+    data_dir     = base_dir / cfg.output_dir
     tide_enabled = cfg.tide.get("enable", False)
+    sr_enabled   = cfg.superresolution.get("enabled", False)
     if tide_enabled:
-        sl_dir = base_dir / "data" / "processed" / "shorelines_corrected"
+        sl_dir = data_dir / "processed" / "shorelines_corrected"
         log.info("tide correction enabled — reading from %s", sl_dir)
+    elif sr_enabled:
+        sl_dir = data_dir / "processed" / "shorelines_sr"
+        log.info("superresolution enabled — reading from %s", sl_dir)
     else:
-        sl_dir = base_dir / "data" / "processed" / "shorelines"
-    out_dir   = base_dir / "data" / "results"
+        sl_dir = data_dir / "processed" / "shorelines"
+    out_dir   = data_dir / "results"
     index     = cfg.indices.get("primary", "mndwi")
 
     geojsons  = sorted(sl_dir.glob(f"*_{index}.geojson"))
@@ -373,10 +434,11 @@ def _stage_changes(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
 
 def _stage_compare(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
     log.info("── stage: compare ──")
+    data_dir   = base_dir / cfg.output_dir
     sr_enabled = cfg.superresolution.get("enabled", False)
-    sl_dir = base_dir / "data" / "processed" / ("shorelines_sr" if sr_enabled else "shorelines")
-    transects_path = base_dir / "data" / "results" / "transects.geojson"
-    out_dir      = base_dir / "data" / "results"
+    sl_dir = data_dir / "processed" / ("shorelines_sr" if sr_enabled else "shorelines")
+    transects_path = data_dir / "results" / "transects.geojson"
+    out_dir      = data_dir / "results"
     indices      = cfg.indices.get("compute", [cfg.indices.get("primary", "mndwi")])
 
     if len(indices) < 2:
@@ -412,8 +474,9 @@ def _stage_compare(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
 
 def _stage_validate(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
     log.info("── stage: validate ──")
-    changes_path = base_dir / "data" / "results" / "changes.csv"
-    qa_dir       = base_dir / "data" / "qa"
+    data_dir     = base_dir / cfg.output_dir
+    changes_path = data_dir / "results" / "changes.csv"
+    qa_dir       = data_dir / "qa"
 
     if not changes_path.exists():
         log.warning("changes.csv not found at %s — run changes first.", changes_path)
@@ -433,9 +496,30 @@ def _stage_validate(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
         )
 
 
+# ── stage: forecast ───────────────────────────────────────────────────────────
+
+def _stage_forecast(cfg: PipelineConfig, base_dir: Path, dry_run: bool) -> None:
+    log.info("── stage: forecast ──")
+    if not cfg.forecast.get("enable", False):
+        log.info("forecast disabled in config (forecast.enable) — skipping.")
+        return
+
+    data_dir = base_dir / cfg.output_dir
+
+    if dry_run:
+        log.info(
+            "dry-run: would fit per-zone OLS trends from %s and project to %s",
+            data_dir / "qa" / "erosion_timeseries.csv",
+            cfg.forecast.get("target_year", "2050"),
+        )
+        return
+
+    run_forecast(cfg, data_dir)
+
+
 # ── main ──────────────────────────────────────────────────────────────────────
 
-_STAGES = ["download", "preprocess", "superres", "shoreline", "tide", "changes", "compare", "validate"]
+_STAGES = ["download", "preprocess", "superres", "shoreline", "tide", "changes", "compare", "validate", "forecast"]
 
 
 def parse_args() -> argparse.Namespace:
@@ -487,6 +571,9 @@ def main() -> int:
 
     if run or args.stage == "validate":
         _stage_validate(cfg, base_dir, dry_run)
+
+    if run or args.stage == "forecast":
+        _stage_forecast(cfg, base_dir, dry_run)
 
     return 0
 

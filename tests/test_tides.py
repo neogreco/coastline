@@ -98,6 +98,38 @@ def test_shn_csv_clamp_before_range(tmp_path):
     assert model.get_height(datetime(2022, 1, 1, 0, 0, 0)) == pytest.approx(0.3)
 
 
+def test_shn_csv_warns_outside_coverage(tmp_path, caplog):
+    """Timestamp outside CSV coverage must log a warning (P0-1 regression).
+
+    np.interp silently clamps out-of-range queries instead of extrapolating,
+    which previously produced a constant, degenerate tide correction for
+    every scene outside the 2016-2024 CSV window (all Landsat pre-2016 and
+    all S2 2025 scenes). The value is still clamped (unchanged behaviour),
+    but it must now be visible per-scene via a warning log.
+    """
+    p = _make_tide_csv(tmp_path, [
+        ("2022-06-01T00:00:00", 0.3),
+        ("2022-06-01T06:00:00", 0.8),
+    ])
+    model = SHNCsvModel(p)
+    with caplog.at_level("WARNING"):
+        z = model.get_height(datetime(1989, 3, 17, 0, 0, 0))
+    assert z == pytest.approx(0.3)
+    assert any("outside tide CSV coverage" in rec.message for rec in caplog.records)
+
+
+def test_shn_csv_no_warning_inside_coverage(tmp_path, caplog):
+    """Timestamp inside CSV coverage must NOT log a coverage warning."""
+    p = _make_tide_csv(tmp_path, [
+        ("2022-06-01T00:00:00", 0.3),
+        ("2022-06-01T06:00:00", 0.8),
+    ])
+    model = SHNCsvModel(p)
+    with caplog.at_level("WARNING"):
+        model.get_height(datetime(2022, 6, 1, 3, 0, 0))
+    assert not any("outside tide CSV coverage" in rec.message for rec in caplog.records)
+
+
 def test_load_tide_model_shn(tmp_path):
     """load_tide_model('shn_csv') returns an SHNCsvModel instance."""
     p = _make_tide_csv(tmp_path, [("2022-01-01T00:00:00", 0.0)])

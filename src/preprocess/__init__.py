@@ -16,9 +16,10 @@ import numpy as np
 import rasterio
 
 from src.config import PipelineConfig
-from src.preprocess.cloud_mask import filter_scenes, spectral_mask_array
+from src.preprocess.cloud_mask import decode_cloud_mask, filter_scenes, spectral_mask_array
 from src.preprocess.coregister import coregister, estimate_shift, apply_shift
 from src.preprocess.harmonize import harmonize
+from src.preprocess.sensor_adapter import get_spec, normalize_to_uint16
 
 log = logging.getLogger(__name__)
 
@@ -59,13 +60,16 @@ def prepare_scene(
     """
     preprocess_cfg = cfg.preprocess
 
-    # ── 1. Load scene and QA60 mask ──────────────────────────────────────────
+    # ── 1. Load scene and normalize to uint16 ×10000 ─────────────────────────
     with rasterio.open(img_path) as src:
         data      = src.read()
         transform = src.transform
         crs       = str(src.crs)
 
     stem = img_path.stem.replace("_ms", "")
+
+    spec = get_spec(source_sensor)
+    data = normalize_to_uint16(data, spec)
 
     # ── 2. Coregistration (on ms bands, before SWIR stack) ───────────────────
     # Must run before stacking SWIR so the NIR band index is stable.
@@ -76,46 +80,69 @@ def prepare_scene(
 
     if preprocess_cfg.get("coregistration", False):
         if reference_path is not None:
-            with rasterio.open(reference_path) as src:
-                ref_data = src.read()
-            row_shift, col_shift = estimate_shift(data, ref_data)
-            shift_px = float(np.hypot(row_shift, col_shift))
-            max_val = float(np.iinfo(data.dtype).max)
-            data = np.clip(
-                apply_shift(data, row_shift, col_shift), 0, max_val
-            ).astype(data.dtype)
-            coregistered = True
-            log.info(
-                "Coregistration %s: shift=(%.2f px, %.2f px)  |Δ|=%.2f px",
-                img_path.name, row_shift, col_shift, shift_px,
-            )
+            try:
+                with rasterio.open(reference_path) as src:
+                    ref_data = src.read()
+                row_shift, col_shift = estimate_shift(data, ref_data)
+                shift_px = float(np.hypot(row_shift, col_shift))
+                max_val = float(np.iinfo(data.dtype).max)
+                data = np.clip(
+                    apply_shift(data, row_shift, col_shift), 0, max_val
+                ).astype(data.dtype)
+                coregistered = True
+                log.info(
+                    "Coregistration %s: shift=(%.2f px, %.2f px)  |Δ|=%.2f px",
+                    img_path.name, row_shift, col_shift, shift_px,
+                )
+            except Exception as e:                                       # noqa: BLE001
+                # One bad scene must not abort the whole stage; log and
+                # continue uncoregistered. Sub-pixel extraction still works.
+                log.warning(
+                    "Coregistration failed for %s (%s: %s) — proceeding uncoregistered",
+                    img_path.name, e.__class__.__name__, e,
+                )
         else:
             log.warning(
                 "coregistration=true but no reference_path given for %s — skipping",
                 img_path.name,
             )
 
-    # ── 3. Stack SWIR bands (B11, B12) from companion swir.tif ───────────────
-    # Layout: [0=B2/blue, 1=B3/green, 2=B4/red, 3=B8/NIR, 4=B11/SWIR1, 5=B12/SWIR2]
-    swir_path = img_path.parent.parent / "swir" / img_path.name.replace("_ms", "_swir")
-    if swir_path.exists():
-        with rasterio.open(swir_path) as src:
-            swir_data = src.read().astype(np.float64)
-        if coregistered:
-            swir_data = np.clip(
-                apply_shift(swir_data, row_shift, col_shift), 0, 65535
+    # ── 3. Stack SWIR bands ───────────────────────────────────────────────────
+    # S2:      load companion swir.tif → [B,G,R,NIR,SWIR1,SWIR2] (6 bands)
+    # Landsat: SWIR1 already at band-4 in ms.tif; no SWIR2 available → 5 bands
+    if spec.swir_in_companion:
+        swir_path = img_path.parent.parent / "swir" / img_path.name.replace("_ms", "_swir")
+        if swir_path.exists():
+            with rasterio.open(swir_path) as src:
+                swir_data = src.read().astype(np.float64)
+            if coregistered:
+                swir_data = np.clip(
+                    apply_shift(swir_data, row_shift, col_shift), 0, 65535
+                )
+            data = np.concatenate(
+                [data[:4], swir_data.astype(data.dtype)], axis=0
             )
-        data = np.concatenate(
-            [data[:4], swir_data.astype(data.dtype)], axis=0
-        )
+        else:
+            log.warning(
+                "swir.tif not found for %s (S2) — MNDWI/AWEInsh will use wrong band",
+                img_path.name,
+            )
     else:
-        log.warning("swir.tif not found for %s — MNDWI/AWEInsh will use wrong band", img_path.name)
+        log.debug(
+            "%s (%s): SWIR1 at band-4; no SWIR2 — AWEInsh will be skipped",
+            img_path.name, source_sensor,
+        )
 
     mask_path = img_path.parent.parent / "mask" / f"{stem}_mask.tif"
 
     if mask_path.exists():
         with rasterio.open(mask_path) as src:
-            qa60 = src.read(1).astype(bool)
+            raw_mask = src.read(1)
+        # decode_cloud_mask auto-detects binary QA60 vs raw Landsat C2 QA_PIXEL
+        # bitmasks — a naive `.astype(bool)` here previously marked ~100% of
+        # every raw-bitmask scene as cloudy (see docs/plan_code_review_fixes.md P1-7),
+        # which silently zeroed out shoreline extraction for those scenes.
+        qa60 = decode_cloud_mask(raw_mask)
     else:
         log.warning("No QA60 mask found for %s — using spectral only", img_path.name)
         qa60 = np.zeros(data.shape[1:], dtype=bool)
@@ -137,8 +164,16 @@ def prepare_scene(
     # ── 5. Harmonization ──────────────────────────────────────────────────────
     harmonized = False
     if preprocess_cfg.get("inter_sensor_harmonization", False):
-        data = harmonize(data, source_sensor, target_sensor)
-        harmonized = True
+        try:
+            data = harmonize(data, source_sensor, target_sensor)
+            harmonized = True
+        except ValueError as e:
+            # Roy 2016 only covers L8/L9 ↔ S2; L5/L7 → S2 has no widely
+            # validated coefficients. Skip rather than abort the stage.
+            log.warning(
+                "Harmonization skipped for %s (%s) — using native reflectance",
+                img_path.name, e,
+            )
 
     # ── 6. Initial water mask (NDWI > 0 ↔ green > nir) ──────────────────────
     green = data[_BAND_GREEN].astype(np.int32)

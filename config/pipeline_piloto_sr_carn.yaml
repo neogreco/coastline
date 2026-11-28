@@ -1,0 +1,82 @@
+# Ablation CARN variant C — CARNNet 2× (10 m → 5 m).
+# Requires pretrained weights at models/carn_s2_weights.pth.
+# Train with: python scripts/train_carn.py
+# Shorelines written to data/processed/shorelines_sr/.
+
+gee_project: "coastline-466410"
+
+download:
+  force_redownload: true
+
+aoi:
+  geojson: data/aoi/necochea_coast.geojson
+  working_crs: EPSG:32721
+  output_crs: EPSG:32721
+
+period:
+  start: "2015-01-01"
+  end:   "2026-01-01"
+
+sensors:
+  sentinel2:
+    collection: COPERNICUS/S2_SR_HARMONIZED
+    resolution_m: 10
+    sampling: monthly
+    max_cloud_pct: 5
+
+preprocess:
+  cloud_mask: true
+  coregistration: true
+  pansharpening_L8_L9: false
+  inter_sensor_harmonization: false
+
+superresolution:
+  enabled: true
+  model: carn
+  factor: 2
+  weights_path: models/carn_s2_weights.pth
+
+indices:
+  compute:
+    - ndwi
+    - mndwi
+    - aweinsh
+  primary: ndwi
+
+extraction:
+  thresholding: otsu
+  subpixel: true
+  smoothing_m: 20
+  min_length_m: 500
+  reference_shoreline: data/aoi/baseline.geojson
+  max_dist_from_ref_m: 150
+
+transects:
+  baseline: data/aoi/baseline.geojson
+  spacing_m: 50
+  length_m: 500
+  seaward_side: right
+  groups:
+    - name: upstream_pier
+      range_km: [0.0, 1.5]
+    - name: pier
+      range_km: [1.5, 2.0]
+    - name: downstream_pier
+      range_km: [2.0, 4.2]
+
+tide:
+  enable: false
+  source: shn_csv
+  csv_path: data/external/tides_quequen.csv
+  beach_slope: 0.025
+  reference_level_m: 0.0
+  seaward_side: left
+
+changes:
+  metrics: [NSM, EPR]
+  epr_reference: "2023-01-01"
+
+validation:
+  bibliographic_references:
+    - "Merlotto et al. 2014"
+  metrics: [RMSE, mean_distance]

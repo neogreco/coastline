@@ -237,6 +237,36 @@ def test_all_indices_produced(tmp_path):
         assert count > 0, f"index={index} produced no shoreline (count={count})"
 
 
+def test_extract_shoreline_warns_when_resolution_not_passed(tmp_path, caplog):
+    """Omitting resolution_m must log a warning (P2-2 regression guard).
+
+    Without an explicit resolution_m, extract_shoreline silently falls back
+    to the first sensor declared in cfg.sensors — wrong for any other
+    sensor in a multi-sensor run (e.g. Landsat 30 m scenes get treated as
+    10 m S2 when 'sentinel2' happens to be declared first).
+    """
+    from src.shoreline import extract_shoreline
+
+    scene = _make_synthetic_scene(size=64)
+    cfg   = _minimal_cfg(tmp_path)
+
+    with caplog.at_level("WARNING"):
+        extract_shoreline(scene, index="mndwi", cfg=cfg)
+    assert any("resolution_m not passed" in r.message for r in caplog.records)
+
+
+def test_extract_shoreline_no_warning_when_resolution_passed(tmp_path, caplog):
+    """Passing resolution_m explicitly must NOT trigger the fallback warning."""
+    from src.shoreline import extract_shoreline
+
+    scene = _make_synthetic_scene(size=64)
+    cfg   = _minimal_cfg(tmp_path)
+
+    with caplog.at_level("WARNING"):
+        extract_shoreline(scene, index="mndwi", cfg=cfg, resolution_m=30.0)
+    assert not any("resolution_m not passed" in r.message for r in caplog.records)
+
+
 def test_aweinsh_fails_gracefully_on_5band_scene(tmp_path):
     """AWEInsh must raise ValueError (not silently return empty) when SWIR2 is absent."""
     from src.shoreline import extract_shoreline

@@ -14,7 +14,7 @@ Este proyecto **extiende** [CoastSat](https://github.com/kvos/CoastSat) (Vos et 
 
 1. **Máscara de nubes refinada**: combina QA60 (CoastSat) con heurística espectral propia.
 2. **Coregistración sub-píxel**: phase cross-correlation (scikit-image) sobre banda NIR.
-3. **Armonización radiométrica**: coeficientes Roy et al. 2016 para L8/L9 ↔ S2.
+3. **Armonización radiométrica**: `src/preprocess/harmonize.py` convierte reflectancia L8/L9 ↔ S2 reutilizando los coeficientes lineales por banda de Roy et al. (2016, Tabla 2) — un paper que caracteriza la continuidad espectral L7↔L8, no L8↔S2. Se reutilizan como aproximación estándar (igual que hace CoastSat/Vos et al.) porque OLI-2 (L9) ≈ OLI (L8) espectralmente y no hay coeficientes L8↔S2 igual de validados; L5/L7 → S2 no tiene coeficientes soportados y la armonización se omite para esos pares (ver `harmonize()`).
 4. **Super-resolución**: DSen2 (CNN residual, Lanaras 2018) o bicúbica — 10 m → 2.5 m.
 5. **Corrección mareal**: normalización a NMM con tabla SHN o modelo FES2014.
 6. **Comparación de índices**: NDWI vs MNDWI vs AWEInsh sobre la misma serie.
@@ -45,6 +45,7 @@ python -m src.run --config config/pipeline_piloto.yaml --stage tide        # opc
 python -m src.run --config config/pipeline_piloto.yaml --stage changes
 python -m src.run --config config/pipeline_piloto.yaml --stage compare
 python -m src.run --config config/pipeline_piloto.yaml --stage validate
+python -m src.run --config config/pipeline.yaml        --stage forecast   # §9.7 (requiere erosion_timeseries.csv)
 
 # Verificar sin ejecutar
 python -m src.run --config config/pipeline_piloto.yaml --dry-run
@@ -61,7 +62,7 @@ source .venv/bin/activate && pytest
 src/
   config.py          # PipelineConfig: carga y validación del YAML
   run.py             # Orquestador: --stage [download|preprocess|superres|
-                     #   shoreline|tide|changes|compare|validate|all]
+                     #   shoreline|tide|changes|compare|validate|forecast|all]
   download/          # Wrapper sobre CoastSat / GEE
   preprocess/        # cloud_mask · coregister · harmonize · prepare_scene()
   indices/           # NDWI, MNDWI, AWEInsh
@@ -71,6 +72,7 @@ src/
   changes/           # transects · metrics · aggregate · calculate_changes()
   validation/        # reference · compare · report · validate()
   comparison/        # compare_indices(): posición por transecta × índice
+  forecast/          # model (OLS + IP 95%) · plot · run_forecast() — §9.7
 
 config/
   pipeline_piloto.yaml   # piloto: S2 · 2022-2024
@@ -116,7 +118,13 @@ data/raw/
                                                            results/transects.geojson
                                              └─[compare]─► results/comparison_*.csv
                                              └─[validate]► qa/validation.md
+                                             └─[forecast]► qa/forecast_shoreline.csv
+                                                           qa/figuras/fig9_7_forecast.png
 ```
+
+> **Nota — forecast:** el stage `forecast` consume `qa/erosion_timeseries.csv`,
+> que se genera con `scripts/erosion_timeseries.py` (correr después de `changes`).
+> Ver `docs/forecast.md`.
 
 Cada etapa lee del output anterior en disco — pueden correrse de forma independiente.
 

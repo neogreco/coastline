@@ -122,6 +122,13 @@ def upsample_scenes(input_dir: Path, output_dir: Path, cfg) -> int:
             crs = str(src.crs)
             dtype = src.dtypes[0]
 
+        if data.shape[0] != in_channels:
+            log.warning(
+                "skip %s: band count mismatch (%d vs expected %d)",
+                stem, data.shape[0], in_channels,
+            )
+            continue
+
         hi = model(data)
         hi_transform = _scale_transform(transform, scale)
         bands, h, w = hi.shape

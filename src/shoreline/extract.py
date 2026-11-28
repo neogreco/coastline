@@ -28,9 +28,14 @@ def _compute_index(data: np.ndarray, index_name: str) -> np.ndarray:
     def b(name: str) -> np.ndarray:
         idx = _BANDS[name]
         if idx >= data.shape[0]:
+            hint = (
+                " (SWIR2 is not downloaded for Landsat by CoastSat — use NDWI or MNDWI instead)"
+                if name == "swir2"
+                else ""
+            )
             raise ValueError(
                 f"Index '{index_name}' requires band '{name}' (band {idx}) "
-                f"but array only has {data.shape[0]} bands."
+                f"but array only has {data.shape[0]} bands.{hint}"
             )
         return data[idx].astype(np.float32) / scale
 
@@ -48,6 +53,7 @@ def extract_shoreline(
     scene: dict,
     index: str,
     cfg: PipelineConfig,
+    resolution_m: float | None = None,
 ) -> gpd.GeoDataFrame:
     """Extracts the shoreline from a preprocessed scene.
 
@@ -56,6 +62,13 @@ def extract_shoreline(
                'array', 'cloud_mask', 'transform', 'crs'.
         index: Spectral index to use: "ndwi" | "mndwi" | "aweinsh".
         cfg:   Pipeline configuration (reads extraction and sensor settings).
+        resolution_m: Pixel resolution of *this scene*, used to size the
+               smoothing window. Callers iterating over a multi-sensor series
+               (e.g. Landsat 30 m + Sentinel-2 10 m in the same run) MUST pass
+               this explicitly — see src.run._resolution_for_sensor(). If
+               omitted, falls back to the first sensor declared in
+               cfg.sensors (wrong for every other sensor in a mixed run;
+               see docs/plan_code_review_fixes.md P2-2) and logs a warning.
 
     Returns:
         GeoDataFrame with one row per contour segment, columns:
@@ -70,7 +83,14 @@ def extract_shoreline(
     extraction_cfg = cfg.extraction
     min_length_m   = float(extraction_cfg.get("min_length_m", 200))
     smoothing_m    = float(extraction_cfg.get("smoothing_m", 20))
-    resolution_m   = float(next(iter(cfg.sensors.values())).resolution_m)
+    if resolution_m is None:
+        resolution_m = float(next(iter(cfg.sensors.values())).resolution_m)
+        log.warning(
+            "extract_shoreline: resolution_m not passed — defaulting to the "
+            "first sensor in cfg.sensors (%.0f m). This is wrong for any "
+            "other sensor in a multi-sensor run; pass resolution_m explicitly.",
+            resolution_m,
+        )
 
     # ── 1. Spectral index ────────────────────────────────────────────────────
     index_array = _compute_index(data, index)

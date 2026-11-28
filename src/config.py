@@ -45,7 +45,9 @@ class PipelineConfig:
     changes: dict[str, Any]
     validation: dict[str, Any]
     tide: dict[str, Any] = field(default_factory=dict)
+    forecast: dict[str, Any] = field(default_factory=dict)
     gee_project: str = ""
+    output_dir: str = "data"
     raw: dict[str, Any] = field(default_factory=dict)
 
 
@@ -78,7 +80,9 @@ def load_config(path: str | Path) -> PipelineConfig:
         changes=data.get("changes", {}),
         validation=data.get("validation", {}),
         tide=data.get("tide", {}),
+        forecast=data.get("forecast", {}),
         gee_project=gee_project,
+        output_dir=data.get("output_dir", "data"),
         raw=data,
     )
     _validate(cfg)

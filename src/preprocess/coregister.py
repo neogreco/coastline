@@ -22,17 +22,42 @@ _REG_BAND = 3
 _UPSAMPLE = 100
 
 
+# Below this overlap-area floor (px²) we cannot reliably correlate.
+_MIN_OVERLAP_PX = 50 * 50
+
+
 def estimate_shift(target: np.ndarray, reference: np.ndarray) -> tuple[float, float]:
     """Returns (row_shift, col_shift) to apply to *target* to align it with *reference*.
 
     Uses the NIR band for registration (highest land/water contrast, stable
     over time compared to visible bands).
+
+    When *target* and *reference* have different shapes (different orbital
+    paths or different sensors covering the AOI with different footprints),
+    both arrays are cropped to the upper-left intersection before correlation.
+    If the intersection is too small to be meaningful, returns (0.0, 0.0)
+    with a warning so the caller can proceed without coregistration.
     """
-    shift, _, _ = phase_cross_correlation(
-        reference[_REG_BAND].astype(np.float32),
-        target[_REG_BAND].astype(np.float32),
-        upsample_factor=_UPSAMPLE,
-    )
+    ref = reference[_REG_BAND].astype(np.float32)
+    tgt = target[_REG_BAND].astype(np.float32)
+
+    if ref.shape != tgt.shape:
+        h = min(ref.shape[0], tgt.shape[0])
+        w = min(ref.shape[1], tgt.shape[1])
+        if h * w < _MIN_OVERLAP_PX:
+            log.warning(
+                "Coregistration skipped: ref%s vs target%s overlap %dx%d too small",
+                ref.shape, tgt.shape, h, w,
+            )
+            return 0.0, 0.0
+        log.info(
+            "Coregistration crop to common shape (%d, %d) — ref%s tgt%s",
+            h, w, ref.shape, tgt.shape,
+        )
+        ref = ref[:h, :w]
+        tgt = tgt[:h, :w]
+
+    shift, _, _ = phase_cross_correlation(ref, tgt, upsample_factor=_UPSAMPLE)
     return float(shift[0]), float(shift[1])
 
 
