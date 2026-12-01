@@ -10,6 +10,7 @@ Run from the project root with GEE credentials configured:
 """
 from __future__ import annotations
 import json
+import os
 from pathlib import Path
 
 import ee
@@ -19,7 +20,7 @@ AOI_PATH = ROOT / "data" / "aoi" / "necochea_coast.geojson"
 
 
 def main() -> None:
-    ee.Initialize(project="coastline-466410")
+    ee.Initialize(project=os.environ["GEE_PROJECT"])
 
     aoi_geojson = json.loads(AOI_PATH.read_text())
     coords = aoi_geojson["features"][0]["geometry"]["coordinates"]

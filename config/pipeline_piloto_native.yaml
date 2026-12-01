@@ -2,7 +2,7 @@
 # Identical to pipeline_piloto.yaml except superresolution is disabled.
 # Shorelines are written to data/processed/shorelines/.
 
-gee_project: "coastline-466410"
+gee_project: ""  # set via the GEE_PROJECT environment variable
 
 download:
   force_redownload: true

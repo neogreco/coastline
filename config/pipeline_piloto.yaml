@@ -7,7 +7,7 @@
 #   - No super-resolution (validate native path first)
 #   - All three indices (NDWI, MNDWI, AWEInsh)
 
-gee_project: "coastline-466410"   # replace with your Google Cloud project ID
+gee_project: ""  # set via the GEE_PROJECT environment variable   # replace with your Google Cloud project ID
 
 download:
   force_redownload: true     # re-downloading to include B12 (SWIR2) for AWEInsh

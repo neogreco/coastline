@@ -1,278 +1,104 @@
-# Análisis espacio-temporal de la línea de costa — Necochea/Quequén
+# coastline — Multi-sensor shoreline extraction and change analysis
 
-Sistema semiautomático para extraer y analizar la línea de costa a partir de imágenes satelitales multiespectrales (Landsat 5/7/8/9 + Sentinel-2), con corrección mareal, análisis de cambios DSAS-like, super-resolución y validación contra referencias bibliográficas.
+[![Tests](https://github.com/neogreco/coastline/actions/workflows/tests.yml/badge.svg)](https://github.com/neogreco/coastline/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](.python-version)
 
-**Tesis:** Ing. de Sistemas — UNICEN (Tandil).  
-**Alumno:** Emiliano Matías Greco · **Directora:** Paula Tristán.  
-**Área de estudio:** Necochea–Quequén (Buenos Aires, AR). AOI en `data/aoi/necochea_coast.geojson`.
+*[Leer en español](README.es.md)*
 
----
+Semi-automatic pipeline that extracts shorelines from multispectral satellite imagery (Landsat 5/7/8/9 + Sentinel-2) and measures how they change over time. It extends [CoastSat](https://github.com/kvos/CoastSat) (Vos et al. 2019) with cloud-mask refinements, multi-index comparison, tidal correction, optional super-resolution, DSAS-like change metrics and a linear-trend forecast.
 
-## Base
+It was developed for a Systems Engineering thesis at UNICEN (Tandil, Argentina) on the Necochea–Quequén coast (Buenos Aires province). The study area is configurable, so it can be reused on other coasts.
 
-Este proyecto **extiende** [CoastSat](https://github.com/kvos/CoastSat) (Vos et al. 2019, UNSW). CoastSat provee descarga vía GEE, preprocesamiento inicial y extracción sub-píxel. Extensiones propias:
+## Features
 
-1. **Máscara de nubes refinada**: combina QA60 (CoastSat) con heurística espectral propia.
-2. **Coregistración sub-píxel**: phase cross-correlation (scikit-image) sobre banda NIR.
-3. **Armonización radiométrica**: `src/preprocess/harmonize.py` convierte reflectancia L8/L9 ↔ S2 reutilizando los coeficientes lineales por banda de Roy et al. (2016, Tabla 2) — un paper que caracteriza la continuidad espectral L7↔L8, no L8↔S2. Se reutilizan como aproximación estándar (igual que hace CoastSat/Vos et al.) porque OLI-2 (L9) ≈ OLI (L8) espectralmente y no hay coeficientes L8↔S2 igual de validados; L5/L7 → S2 no tiene coeficientes soportados y la armonización se omite para esos pares (ver `harmonize()`).
-4. **Super-resolución**: DSen2 (CNN residual, Lanaras 2018) o bicúbica — 10 m → 2.5 m.
-5. **Corrección mareal**: normalización a NMM con tabla SHN o modelo FES2014.
-6. **Comparación de índices**: NDWI vs MNDWI vs AWEInsh sobre la misma serie.
-7. **Análisis DSAS-like**: transectas agrupadas upstream / pier / downstream con NSM, EPR, LRR, SCE.
-8. **Validación independiente** contra Merlotto et al. (2014) e Isla et al. (2009).
+- **Download** via Google Earth Engine (through CoastSat), Landsat Collection 2 + Sentinel-2 SR Harmonized.
+- **Cloud masking**: QA bands combined with a spectral heuristic; auto-detection of the Landsat C2 bitmask format.
+- **Sensor adapter**: per-sensor radiometric scale and band layout, so thresholds work across Landsat and Sentinel-2.
+- **Sub-pixel co-registration** (phase cross-correlation) and L8/L9 ↔ S2 harmonization.
+- **Water indices**: NDWI, MNDWI and AWEInsh computed on the same series for comparison.
+- **Optional super-resolution**: bicubic, DSen2 or CARN (10 m → 2.5 m).
+- **Tidal correction** from a tide-table CSV or the FES2014 model.
+- **Change metrics** per transect and zone: NSM, EPR, LRR, SCE.
+- **Validation** against published rates and an **OLS forecast** with 95 % prediction intervals.
 
----
+## Quick start
 
-## Uso rápido
+Requirements: Python 3.12, GDAL, a Google Earth Engine account. Full instructions in [docs/install.md](docs/install.md) (Spanish).
 
 ```bash
-# Instalar dependencias (ver docs/install.md para detalles completos)
+git clone --recurse-submodules https://github.com/neogreco/coastline.git
+cd coastline
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 
-# Pipeline completa (piloto: S2 2022-2024, sin super-res ni corrección mareal)
-python -m src.run --config config/pipeline_piloto.yaml
+# Earth Engine
+earthengine authenticate
+export GEE_PROJECT=your-gcp-project-id
 
-# Pipeline completa con corrección mareal activa
-python -m src.run --config config/pipeline_piloto.yaml   # (tide.enable: true en YAML)
-
-# Por etapa
-python -m src.run --config config/pipeline_piloto.yaml --stage download
-python -m src.run --config config/pipeline_piloto.yaml --stage preprocess
-python -m src.run --config config/pipeline_piloto.yaml --stage superres   # opcional
-python -m src.run --config config/pipeline_piloto.yaml --stage shoreline
-python -m src.run --config config/pipeline_piloto.yaml --stage tide        # opcional
-python -m src.run --config config/pipeline_piloto.yaml --stage changes
-python -m src.run --config config/pipeline_piloto.yaml --stage compare
-python -m src.run --config config/pipeline_piloto.yaml --stage validate
-python -m src.run --config config/pipeline.yaml        --stage forecast   # §9.7 (requiere erosion_timeseries.csv)
-
-# Verificar sin ejecutar
+# Check the plan without running anything
 python -m src.run --config config/pipeline_piloto.yaml --dry-run
 
-# Tests
-source .venv/bin/activate && pytest
-```
-
----
-
-## Estructura
-
-```
-src/
-  config.py          # PipelineConfig: carga y validación del YAML
-  run.py             # Orquestador: --stage [download|preprocess|superres|
-                     #   shoreline|tide|changes|compare|validate|forecast|all]
-  download/          # Wrapper sobre CoastSat / GEE
-  preprocess/        # cloud_mask · coregister · harmonize · prepare_scene()
-  indices/           # NDWI, MNDWI, AWEInsh
-  shoreline/         # threshold · subpixel · smoothing · extract_shoreline()
-  superres/          # DSen2 · bicubic · upsample_scene() · upsample_scenes()
-  tides/             # SHNCsvModel · FES2014Model · correct_shorelines()
-  changes/           # transects · metrics · aggregate · calculate_changes()
-  validation/        # reference · compare · report · validate()
-  comparison/        # compare_indices(): posición por transecta × índice
-  forecast/          # model (OLS + IP 95%) · plot · run_forecast() — §9.7
-
-config/
-  pipeline_piloto.yaml   # piloto: S2 · 2022-2024
-  pipeline.yaml          # producción: L5/7/8/9 + S2 · 1984-2026
-
-data/
-  aoi/                       # necochea_coast.geojson
-  external/
-    tides_quequen.csv        # predicciones SHN (a descargar, ver install.md)
-  raw/                       # output de CoastSat/GEE (no modificar)
-  processed/
-    preprocessed/            # {stem}_ms.tif · _cloud.tif · _meta.json
-    superres/                # ídem, upsampled 4× (si superresolution.enabled)
-    shorelines/              # {stem}_{index}.geojson
-    shorelines_corrected/    # ídem, corregidas marealmente (si tide.enable)
-  results/
-    changes.csv              # NSM, EPR, n_obs por transecta
-    transects.geojson        # geometrías + métricas
-    comparison_*.csv         # comparación NDWI vs MNDWI vs AWEInsh
-  qa/
-    valid_scenes.csv
-    validation.md            # EPR vs. referencias bibliográficas (§8 tesis)
-    tide_correction_effect.md  # before/after con corrección mareal (§8)
-    superres_ablation.md       # ablación nativo vs. SR (§8)
-    index_parity.md            # conteo de escenas por índice (§8)
-
-tests/                   # 97 tests unitarios e integración
-docs/
-  install.md             # instrucciones de instalación completas
-```
-
----
-
-## Flujo de artefactos
-
-```
-data/raw/
-  └─[preprocess]──► preprocessed/
-                        └─[superres]────► superres/          (opcional)
-                        └─[shoreline]──► shorelines/
-                                             └─[tide]────► shorelines_corrected/  (opcional)
-                                             └─[changes]─► results/changes.csv
-                                                           results/transects.geojson
-                                             └─[compare]─► results/comparison_*.csv
-                                             └─[validate]► qa/validation.md
-                                             └─[forecast]► qa/forecast_shoreline.csv
-                                                           qa/figuras/fig9_7_forecast.png
-```
-
-> **Nota — forecast:** el stage `forecast` consume `qa/erosion_timeseries.csv`,
-> que se genera con `scripts/erosion_timeseries.py` (correr después de `changes`).
-> Ver `docs/forecast.md`.
-
-Cada etapa lee del output anterior en disco — pueden correrse de forma independiente.
-
----
-
-## Configuración (`config/pipeline_piloto.yaml`)
-
-| Sección | Parámetros clave |
-|---|---|
-| `aoi` | `geojson`, `working_crs`, `output_crs` |
-| `period` | `start`, `end` |
-| `sensors` | `resolution_m`, `max_cloud_pct` |
-| `preprocess` | `coregistration`, `inter_sensor_harmonization` |
-| `superresolution` | `enabled`, `model` (`dsen2`\|`bicubic`\|`none`), `factor` |
-| `indices` | `compute: [ndwi, mndwi, aweinsh]`, `primary` |
-| `extraction` | `smoothing_m`, `min_length_m` |
-| `transects` | `spacing_m`, `length_m`, `groups: [{name, range_km}]` |
-| `tide` | `enable`, `source` (`shn_csv`\|`fes2014`), `beach_slope`, `reference_level_m` |
-| `changes` | `metrics: [NSM, EPR, LRR, SCE]` |
-| `validation` | `bibliographic_references` |
-
-### Activar corrección mareal
-
-```yaml
-tide:
-  enable: true
-  source: shn_csv
-  csv_path: data/external/tides_quequen.csv
-  beach_slope: 0.025        # playa arenosa Necochea
-  reference_level_m: 0.0    # NMM
-  seaward_side: left        # norte (camino W→E a lo largo de la costa)
-```
-
-Ver `docs/install.md §4` para instrucciones de descarga del CSV del SHN.
-
-### Activar super-resolución
-
-```yaml
-superresolution:
-  enabled: true
-  model: dsen2              # o "bicubic" si no hay pesos entrenados
-  factor: 4
-  weights_path: models/dsen2_s2_weights.pth
-```
-
-Ver `docs/install.md §5` para descarga de pesos DSen2.
-
----
-
-## Validación para la tesis (§8 Resultados)
-
-### Ejecutar la ablación super-resolución
-
-```bash
-# Corrida 1 — sin SR (baseline nativo 10 m)
-# superresolution.enabled: false en YAML
+# Run every stage, or one at a time
+python -m src.run --config config/pipeline_piloto.yaml
 python -m src.run --config config/pipeline_piloto.yaml --stage shoreline
-python -m src.run --config config/pipeline_piloto.yaml --stage changes
-python -m src.run --config config/pipeline_piloto.yaml --stage validate
-# Anotar RMSE en data/qa/superres_ablation.md — columna "sin SR"
-
-# Corrida 2 — con SR bicúbico (2.5 m)
-# superresolution.enabled: true, model: bicubic
-python -m src.run --config config/pipeline_piloto.yaml --stage superres
-python -m src.run --config config/pipeline_piloto.yaml --stage shoreline
-python -m src.run --config config/pipeline_piloto.yaml --stage changes
-python -m src.run --config config/pipeline_piloto.yaml --stage validate
-# Anotar RMSE en data/qa/superres_ablation.md — columna "SR bicúbico"
 ```
 
-### Ejecutar la validación mareal
+Stages, in order: `download → preprocess → superres (optional) → shoreline → tide (optional) → changes → compare → validate → forecast`. Each stage reads the previous stage's output from disk, so they can be re-run independently.
 
-```bash
-# Corrida sin corrección
-# tide.enable: false
-python -m src.run --config config/pipeline_piloto.yaml --stage changes
-python -m src.run --config config/pipeline_piloto.yaml --stage validate
-# Anotar en data/qa/tide_correction_effect.md — fila "sin corrección"
+## Configuration
 
-# Corrida con corrección
-# tide.enable: true
-python -m src.run --config config/pipeline_piloto.yaml --stage tide
-python -m src.run --config config/pipeline_piloto.yaml --stage changes
-python -m src.run --config config/pipeline_piloto.yaml --stage validate
-# Anotar en data/qa/tide_correction_effect.md — fila "con corrección"
-```
+Each run is driven by one YAML file in `config/`:
 
-### Verificar las 3 zonas en validation.md
-
-```bash
-grep -E "upstream_pier|pier|downstream_pier" data/qa/validation.md
-```
-
-Debe haber al menos una fila por zona × índice (9 filas mínimo).
-
----
-
-## Resultados del piloto (S2 · 2022-2024)
-
-| Métrica | Valor |
+| File | Purpose |
 |---|---|
-| Escenas descargadas | 338 |
-| Escenas válidas (cc ≤ 15 %) | 234 (69 %) |
-| Período cubierto | 2022-01-05 → 2024-12-20 |
-| Transectas generadas | ~84 (baseline union ~4.2 km) |
-| EPR medio upstream_pier | pendiente re-corrida |
-| RMSE vs Merlotto 2014 | pendiente re-corrida |
+| `pipeline.yaml` | Full run: Landsat 5/7/8/9 + Sentinel-2, 1984–2026 |
+| `pipeline_piloto.yaml` | Pilot: Sentinel-2 only, monthly sampling |
+| `pipeline_piloto_sr_*.yaml` | Super-resolution ablations |
+| `pipeline_piloto_cliffs.yaml` | Cliff-coast variant |
 
-> **Nota**: los resultados anteriores (16 transectas, RMSE 14.8 m/yr) correspondían a un bug en la selección del baseline. El fix en `src/changes/__init__.py` usa la unión de todas las líneas de costa para construir el baseline, generando transectas en las 3 zonas. Re-correr `--stage changes` y `--stage validate` para actualizar.
+To use your own coast, copy `pipeline_piloto.yaml`, point `aoi.geojson` to your area of interest and adjust `period`, `transects` and `tide`. The key sections are `aoi`, `period`, `sensors`, `preprocess`, `superresolution`, `indices`, `extraction`, `transects`, `tide`, `changes` and `validation`.
 
----
+> The code uses the key `pier` for the Quequén port structure, which is actually a pair of **jetties** (*escolleras*). The keys are kept for backward compatibility.
 
-## Estado del desarrollo
+## Repository layout
 
-- [x] Módulos implementados: `download` · `preprocess` · `indices` · `shoreline` · `superres` · `tides` · `changes` · `validation` · `comparison`
-- [x] Pipeline end-to-end con 8 stages (`src/run.py`)
-- [x] Corrección de identifiers ES→EN (Phase 2 Task 1)
-- [x] Fix generación multi-índice AWEInsh/MNDWI (Phase 2 Task 2)
-- [x] Módulo de corrección mareal — `src/tides/` (Phase 2 Task 3)
-- [x] Validación 3 zonas: upstream_pier · pier · downstream_pier (Phase 2 Task 4)
-- [x] Super-resolución DSen2 + ablación (Phase 2 Task 5)
-- [x] 97 tests unitarios e integración
-- [ ] Descargar CSV mareas SHN y pesos DSen2 → actualizar tablas en `data/qa/`
-- [ ] Re-correr pipeline completa con baseline corregido → actualizar resultados en README
-- [ ] Corrida producción `pipeline.yaml` (L5/7/8/9 + S2 · 1984-2026)
-- [ ] Comparación tri-índice con Landsat (AWEInsh)
+```
+src/          pipeline modules (download, preprocess, indices, shoreline,
+              superres, tides, changes, comparison, validation, forecast) + run.py
+config/       YAML run configurations
+scripts/      analysis and figure scripts used in the thesis
+tests/        pytest suite
+data/         AOIs, tide table and the published results of the full run (see data/README.md)
+models/       trained super-resolution weights (DSen2, CARN)
+docs/         installation guide and development notes (Spanish)
+external/     CoastSat as a git submodule
+```
 
----
+## Results of the thesis run
+
+The full run evaluated 512 scenes and kept 312 valid ones between 1986-01-13 and 2026-03-24 (S2 103, L5 81, L7 77, L8 38, L9 13). Its outputs are in `data/full/qa/`. Raw imagery is not versioned; it can be downloaded again with the `download` stage.
 
 ## Tests
 
 ```bash
-source .venv/bin/activate
-
-pytest                            # 97 tests (suite completa)
-pytest tests/test_tides.py -v    # corrección mareal (16 tests)
-pytest tests/test_superres.py -v # super-resolución (8 tests)
-pytest tests/test_changes.py -v  # transectas y métricas (14 tests)
-pytest tests/test_validation.py -v
+pytest
 ```
 
----
+## Contributing
 
-## Referencias
+Contributions are welcome: bug reports, new study areas, sensors, indices or documentation. Read [CONTRIBUTING.md](CONTRIBUTING.md) to get started. Regular contributors are invited to join as collaborators.
 
-- Vos et al. 2019 — CoastSat: A Google Earth Engine-enabled Python toolkit. *Environmental Modelling & Software*, 122.
-- Roy et al. 2016 — Characterization of Landsat-7 to Landsat-8 reflective wavelength. *Remote Sensing of Environment*, 185.
-- Lanaras et al. 2018 — Super-Resolution of Sentinel-2 Images. *ECCV*.
-- Merlotto et al. 2014 — Erosion and accretion on the beaches of Necochea and Quequén. *J. Coastal Research*, 30(2).
-- Isla et al. 2009 — Variabilidad de playas de la provincia de Buenos Aires. *LAJSBA*, 16(1).
-- Pardo-Pascual et al. 2012 — Automatic extraction of shorelines from Landsat TM. *Remote Sensing of Environment*, 123.
+## How to cite
+
+If you use this software, please cite it using [CITATION.cff](CITATION.cff) (GitHub shows a *Cite this repository* button), and cite CoastSat:
+
+> Vos K., Splinter K.D., Harley M.D., Simmons J.A., Turner I.L. (2019). CoastSat: A Google Earth Engine-enabled Python toolkit to extract shorelines from publicly available satellite imagery. *Environmental Modelling & Software*, 122, 104528. https://doi.org/10.1016/j.envsoft.2019.104528
+
+## Authors
+
+Emiliano Matías Greco ([@neogreco](https://github.com/neogreco)), advised by Paula Tristán (UNICEN). See [CONTRIBUTORS.md](CONTRIBUTORS.md).
+
+## License
+
+[MIT](LICENSE). CoastSat, included as a submodule, is distributed under its own license (GPL-3.0). The tide table in `data/external/` comes from the Argentine Naval Hydrographic Service (SHN); see [data/README.md](data/README.md).

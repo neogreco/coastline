@@ -11,9 +11,8 @@ authors:
   - family-names: Greco
     given-names: Emiliano Matías
     affiliation: "Universidad Nacional del Centro de la Provincia de Buenos Aires (UNICEN), Tandil, Argentina"
-    orcid: ""
-version: "0.1.0"
-date-released: 2026-04-19
+version: "1.0.0"
+date-released: 2026-11-28
 license: MIT
 repository-code: "https://github.com/neogreco/coastline"
 keywords:

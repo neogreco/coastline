@@ -1,0 +1,31 @@
+name: Bug report / Reporte de error
+description: Something doesn't work as expected / Algo no funciona como se espera
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: You can write in English or Spanish. / Podés escribir en español o en inglés.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened? / ¿Qué pasó?
+      description: Include the full error message or traceback. / Incluí el mensaje de error o el traceback completo.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce / Cómo reproducirlo
+      description: Command, stage and relevant part of the YAML config. / Comando, etapa y parte relevante del YAML.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour / Comportamiento esperado
+  - type: input
+    id: env
+    attributes:
+      label: Environment / Entorno
+      description: OS, Python version, commit or tag. / Sistema operativo, versión de Python, commit o tag.

@@ -10,7 +10,7 @@
 #
 # Baseline: data/aoi/baseline_cliff.geojson (digitized W→E, EPSG:32721, ~8 km)
 
-gee_project: "coastline-466410"
+gee_project: ""  # set via the GEE_PROJECT environment variable
 output_dir: data/cliffs
 
 download:
